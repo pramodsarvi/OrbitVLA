@@ -7,7 +7,7 @@ dependencies = ["torch>=2.3"]
 
 [project.optional-dependencies]
 dev = ["pytest", "numpy"]
-cache = ["transformers>=4.57", "lerobot", "pillow", "numpy"]
+cache = ["transformers>=4.57", "lerobot[dataset]", "pillow", "numpy"]
 
 [build-system]
 requires = ["setuptools>=68"]

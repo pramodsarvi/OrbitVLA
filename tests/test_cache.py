@@ -54,3 +54,21 @@ def test_normalize_maps_quantiles_to_unit_range():
     st = quantile_stats(x)
     y = normalize(x, st)
     assert abs(y[10].item() + 1) < 1e-3 and abs(y[990].item() - 1) < 1e-3
+
+
+def test_episode_split_has_no_overlap():
+    from orbitvla.data import episode_split
+    eps = torch.arange(40).repeat_interleave(7)
+    tr, va = episode_split(eps, val_frac=0.1)
+    assert len(tr) + len(va) == len(eps) and len(va) == 4 * 7
+    assert not set(eps[tr].tolist()) & set(eps[va].tolist())
+
+
+def test_cache_stores_episode_ids(tmp_path):
+    stats = {"action": quantile_stats(torch.randn(100, 7)), "state": quantile_stats(torch.randn(100, 8))}
+    samples = [{**s, "episode_index": i // 3, "task_index": i // 9} for i, s in enumerate(fake_samples(12))]
+    cache(iter(samples), 12, stats, FakeEncoder(), tmp_path, chunk_len=50, ctx_len=16,
+          batch_size=4, shard_size=5, source="fake")
+    ds = CachedFeatureDataset(tmp_path)
+    assert ds.column("episode_index").tolist() == [i // 3 for i in range(12)]
+    assert ds[10]["task_index"].item() == 1

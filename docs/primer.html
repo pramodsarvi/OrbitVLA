@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitVLA Primer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: a patient teacher, plain words, one idea per section
+   IDEA the illustrated field manual that ships with a robot arm: numbered figures, parts named on the drawing
+   PICTURE the whole pipeline as four stations (eyes, brain, looped action head, arm), a token circling the loop
+   COLOUR white ground, near-black ink, safety orange for anything that moves, cobalt for anything that thinks
+   TYPE Archivo (industrial manual lettering) + Source Sans 3 for reading
+   LAYOUT title across the top, stations full width beneath; sections put text beside their figure; phones stack */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1216);--ink:light-dark(#14171c,#e9ecf1);--mute:light-dark(#5a6270,#9aa3b2);--line:light-dark(#dde1e7,#2a313b);--panel:light-dark(#f3f5f8,#171c23);--org:light-dark(#e8590c,#ff7a2e);--orgsoft:light-dark(#fde8dc,#3a2214);--blu:light-dark(#1f4fd1,#7aa2ff);--blusoft:light-dark(#e2e9fb,#18233d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:800;text-wrap:balance;max-width:20ch}
+h2{font-size:clamp(28px,3.4vw,38px);font-weight:700;text-wrap:balance;margin-bottom:14px}
+h3{font-size:21px;font-weight:700;margin:0 0 6px}
+p{margin:0 0 14px;max-width:68ch}
+a{color:var(--blu)}
+.band{padding:clamp(28px,4vw,60px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:19px;color:var(--ink);max-width:62ch}
+.mute{color:var(--mute)}
+.small{font-size:14px;color:var(--mute)}
+.top{background:var(--bg);border-bottom:1px solid var(--line)}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px 48px;align-items:end}
+.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.nav .scroll{display:flex;gap:6px;max-width:1240px;margin:0 auto;padding:8px max(5vw,16px);overflow-x:auto;scrollbar-width:none}
+.nav a{flex:none;text-decoration:none;color:var(--ink);font:600 15px Archivo,sans-serif;padding:8px 12px;border-radius:8px}
+.nav a:hover,.nav a:focus-visible{background:var(--panel);outline:none}
+/* pipeline stations */
+.pipe{display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr) 34px minmax(0,1.25fr) 34px minmax(0,1fr);align-items:stretch;margin-top:28px}
+.st{border-radius:14px;padding:14px 14px 16px;display:flex;flex-direction:column;gap:8px}
+.st svg{width:100%;height:auto;display:block}
+.st b{font:700 17px Archivo,sans-serif}
+.st span{font-size:14px;color:var(--mute);line-height:1.4}
+.st.eye{background:var(--panel)}.st.brain{background:var(--blusoft)}.st.head{background:var(--blusoft);outline:2px solid var(--blu);outline-offset:-2px}.st.arm{background:var(--orgsoft)}
+.arr{display:grid;place-items:center;color:var(--mute)}
+.arr svg{width:28px;height:28px}
+/* two-column sections */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px 56px;align-items:start}
+.panel{background:var(--panel);border-radius:14px;padding:18px}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;line-height:1.45}
+.fig{position:relative;min-height:300px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:"Source Sans 3",sans-serif}
+/* action rows */
+.act{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.2em;gap:6px 10px;align-items:center;font-size:15px}
+.act .bar{height:14px;background:var(--line);border-radius:7px;position:relative}
+.act .bar i{position:absolute;top:0;bottom:0;background:var(--org);border-radius:7px}
+.act .bar::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--mute)}
+.act .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* timeline */
+.tl{display:grid;gap:0;border-left:2px solid var(--line);margin-left:4.6em}
+.ev{display:grid;grid-template-columns:4.4em minmax(0,1fr);margin-left:-4.6em;padding:10px 0}
+.ev .yr{font:700 18px Archivo,sans-serif;text-align:right;padding-right:18px;white-space:nowrap}
+.ev .tx{position:relative;padding-left:20px}
+.ev .tx::before{content:"";position:absolute;left:-7px;top:7px;width:12px;height:12px;border-radius:50%;background:var(--c,var(--mute));border:2px solid var(--bg)}
+.ev .tx b{font-weight:600}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border-radius:99px;margin-left:6px;vertical-align:1px}
+.t-r{--c:var(--mute)}.t-v{--c:var(--org)}.t-l{--c:var(--blu)}
+.t-r .tag{background:var(--panel)}.t-v .tag{background:var(--orgsoft)}.t-l .tag{background:var(--blusoft)}
+/* concept cards */
+.concept{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 48px;padding:30px 0;border-top:1px solid var(--line);align-items:center}
+.concept:first-of-type{border-top:0}
+.kicker{font:600 15px Archivo,sans-serif;color:var(--blu);margin-bottom:6px}
+.why{border-left:3px solid var(--org);padding:4px 0 4px 14px;margin:6px 0 0;font-size:16px}
+/* controls */
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+button{font:600 15px Archivo,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--blu);border-color:var(--blu);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--org);outline-offset:2px}
+input[type=range]{flex:1;min-width:160px;accent-color:var(--org);height:44px}
+.read{font:700 22px Archivo,sans-serif;font-variant-numeric:tabular-nums}
+/* loop tiles */
+.stack2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.tiles{display:flex;flex-direction:column;gap:4px}
+.tile{border-radius:6px;padding:4px 10px;font-size:13px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile.p{background:#5a6270}.tile.c{background:var(--blu)}.tile.d{background:#7b8494}.tile.u{background:#3d4450}
+.tile.out{background:var(--org)}
+.cnt{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:10px;margin-top:14px}
+.cnt div{background:var(--panel);border-radius:10px;padding:10px 12px}
+.cnt b{display:block;font:800 26px Archivo,sans-serif;font-variant-numeric:tabular-nums}
+.cnt span{font-size:14px;color:var(--mute)}
+/* tables */
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:600 14px Archivo,sans-serif;color:var(--mute)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.best{color:var(--org);font-weight:700}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr));gap:4px 40px;margin:0}
+dl div{padding:10px 0;border-bottom:1px solid var(--line)}
+dt{font:700 16px Archivo,sans-serif}
+dd{margin:2px 0 0;font-size:16px;color:var(--mute)}
+code{font-size:.92em;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.foot{border-top:1px solid var(--line)}
+@media(max-width:900px){.pipe{grid-template-columns:minmax(0,1fr) 30px minmax(0,1fr)}.pipe .arr.mid{display:none}.pipe{row-gap:14px}}
+@media(max-width:600px){.top .wrap,.two,.concept,.stack2{grid-template-columns:minmax(0,1fr)}.pipe{grid-template-columns:minmax(0,1fr)}.pipe .arr{transform:rotate(90deg);height:26px}.pipe .arr.mid{display:grid}.tl{margin-left:3.6em}.ev{grid-template-columns:3.4em minmax(0,1fr);margin-left:-3.6em}.ev .yr{font-size:16px;padding-right:12px}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:600}.act{grid-template-columns:7em minmax(0,1fr) 3.8em}}
+@media(prefers-reduced-motion:reduce){.spin{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top">
+  <div class="wrap">
+    <div>
+      <h1>How a robot turns a sentence into motion, and what OrbitVLA is testing</h1>
+    </div>
+    <p class="lede">A primer for newcomers. You will learn what a vision-language-action model is, where the idea came from, and the handful of concepts you need to follow this project: action chunks, flow matching, looped transformers and early exit.</p>
+  </div>
+  <div class="wrap">
+    <div class="pipe" role="img" aria-label="Pipeline: cameras and an instruction go into a frozen vision-language model, whose features feed a looped action head, which outputs a 50-step action chunk that moves the robot arm.">
+      <div class="st eye">
+        <svg viewBox="0 0 200 120" aria-hidden="true">
+          <rect x="4" y="6" width="92" height="70" rx="6" fill="#c9b79c"/><rect x="4" y="52" width="92" height="24" fill="#8a6a4a"/>
+          <ellipse cx="34" cy="54" rx="16" ry="5" fill="#f2f2f2"/><rect x="58" y="36" width="14" height="18" rx="3" fill="#b44"/>
+          <rect x="104" y="6" width="92" height="70" rx="6" fill="#59616c"/><circle cx="150" cy="48" r="22" fill="#cfd3d8"/><circle cx="150" cy="48" r="12" fill="#8d949c"/>
+          <rect x="4" y="86" width="192" height="30" rx="15" fill="currentColor" opacity=".08"/>
+          <text x="100" y="106" text-anchor="middle" font-size="14" fill="currentColor">“put the bowl on the plate”</text>
+        </svg>
+        <b>1 · Eyes and ears</b>
+        <span>Two camera images (a side view and a wrist view) plus a typed instruction.</span>
+      </div>
+      <div class="arr"><svg viewBox="0 0 24 24"><path d="M3 12h16m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="st brain">
+        <svg viewBox="0 0 200 120" aria-hidden="true">
+          <rect x="10" y="8" width="180" height="104" rx="14" fill="var(--blu)" opacity=".16"/>
+          <g fill="var(--blu)"><circle cx="34" cy="30" r="5"/><circle cx="56" cy="30" r="5" opacity=".5"/><circle cx="78" cy="30" r="5"/><circle cx="100" cy="30" r="5" opacity=".7"/><circle cx="122" cy="30" r="5"/><circle cx="144" cy="30" r="5" opacity=".4"/><circle cx="166" cy="30" r="5"/>
+          <circle cx="34" cy="56" r="5" opacity=".6"/><circle cx="56" cy="56" r="5"/><circle cx="78" cy="56" r="5" opacity=".4"/><circle cx="100" cy="56" r="5"/><circle cx="122" cy="56" r="5" opacity=".8"/><circle cx="144" cy="56" r="5"/><circle cx="166" cy="56" r="5" opacity=".5"/>
+          <circle cx="34" cy="82" r="5"/><circle cx="56" cy="82" r="5" opacity=".7"/><circle cx="78" cy="82" r="5"/><circle cx="100" cy="82" r="5" opacity=".5"/><circle cx="122" cy="82" r="5"/><circle cx="144" cy="82" r="5" opacity=".6"/><circle cx="166" cy="82" r="5"/></g>
+          <path d="M160 96h22v-10" stroke="var(--blu)" stroke-width="2.5" fill="none"/><rect x="165" y="78" width="14" height="10" rx="2" fill="var(--blu)"/>
+        </svg>
+        <b>2 · The VLM brain (frozen)</b>
+        <span>Qwen3-VL-2B reads both images and the words, and outputs 168 feature vectors. Its weights stay locked.</span>
+      </div>
+      <div class="arr mid"><svg viewBox="0 0 24 24"><path d="M3 12h16m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="st head">
+        <svg viewBox="0 0 240 120" aria-hidden="true">
+          <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--blu)"/></marker></defs>
+          <rect x="6" y="44" width="46" height="32" rx="7" fill="#5a6270"/><text x="29" y="65" text-anchor="middle" font-size="13" fill="#fff">prelude</text>
+          <path d="M52 60h18" stroke="var(--blu)" stroke-width="2.5" marker-end="url(#ah)"/>
+          <ellipse id="loopPath" cx="122" cy="60" rx="46" ry="44" fill="none" stroke="var(--blu)" stroke-width="2.5" stroke-dasharray="6 5"/>
+          <rect x="94" y="44" width="56" height="32" rx="7" fill="var(--blu)"/><text x="122" y="65" text-anchor="middle" font-size="13" fill="#fff">core</text>
+          <text x="122" y="12" text-anchor="middle" font-size="14" font-weight="700" fill="var(--blu)">repeat × K</text>
+          <circle class="spin" r="6" fill="var(--org)"><animateMotion dur="2.4s" repeatCount="indefinite" path="M122 16 a46 44 0 1 1 -0.1 0"/></circle>
+          <path d="M168 60h16" stroke="var(--blu)" stroke-width="2.5" marker-end="url(#ah)"/>
+          <rect x="186" y="44" width="48" height="32" rx="7" fill="#7b8494"/><text x="210" y="65" text-anchor="middle" font-size="13" fill="#fff">coda</text>
+        </svg>
+        <b>3 · The looped action head</b>
+        <span>A small network that turns features into motion. Its core block is reused K times: more loops, more thinking, same weights.</span>
+      </div>
+      <div class="arr"><svg viewBox="0 0 24 24"><path d="M3 12h16m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <div class="st arm">
+        <svg viewBox="0 0 200 120" aria-hidden="true">
+          <rect x="18" y="100" width="60" height="12" rx="3" fill="#59616c"/>
+          <path d="M48 100 62 54" stroke="#8d949c" stroke-width="14" stroke-linecap="round"/>
+          <path d="M62 54 118 40" stroke="#b9bec5" stroke-width="12" stroke-linecap="round"/>
+          <circle cx="62" cy="54" r="8" fill="#59616c"/><circle cx="118" cy="40" r="7" fill="#59616c"/>
+          <path d="M118 40v18m-6 0h12m-12 0v10m12-10v10" stroke="#59616c" stroke-width="4" fill="none" stroke-linecap="round"/>
+          <path d="M124 72C140 80 158 84 182 78" stroke="var(--org)" stroke-width="3" fill="none" stroke-dasharray="1 7" stroke-linecap="round"/>
+          <circle cx="182" cy="78" r="5" fill="var(--org)"/>
+        </svg>
+        <b>4 · The arm moves</b>
+        <span>Out comes a chunk of 50 small motions, about 5 seconds of movement at 10 steps per second.</span>
+      </div>
+    </div>
+    <p class="small" style="margin-top:12px">Figure 1. The whole system. OrbitVLA only changes station 3; everything else stays fixed so the comparison is fair.</p>
+  </div>
+</header>
+
+<nav class="nav" aria-label="Sections"><div class="scroll">
+  <a href="#robot">What a robot policy is</a><a href="#history">A short history</a><a href="#concepts">Core concepts</a><a href="#project">The OrbitVLA experiment</a><a href="#results">Where we are</a><a href="#glossary">Glossary</a><a href="#code">Find it in the code</a>
+</div></nav>
+
+<section class="band" id="robot"><div class="wrap two">
+  <div>
+    <h2>A robot policy is a function from what it sees to what it does next</h2>
+    <p>Forget humanoids for a moment. The robot in this project is a single arm with a two-finger gripper, in a simulated kitchen from the <b>LIBERO</b> benchmark. Ten times a second it takes a picture with two cameras, reads its own joint state (called <b>proprioception</b>, the robot's sense of its own body), and has to decide what to do next.</p>
+    <p>"What to do next" is not a word. It is a short list of numbers: how far to move the hand forward, sideways and up, how much to rotate it, and whether to open or close the gripper. The program that maps observations to these numbers is called a <b>policy</b>.</p>
+    <p>Writing a policy by hand for "put the bowl on the plate" is hopeless: bowls sit in different places, the lighting changes, the gripper slips. So instead we <b>learn</b> it from examples. A human teleoperates the robot (drives it with a controller) hundreds of times, every frame is recorded, and a neural network learns to copy what the human did. This is called <b>imitation learning</b> or <b>behaviour cloning</b>.</p>
+    <p class="why">The dataset here, <code>HuggingFaceVLA/libero</code>, holds 1,693 such recorded demonstrations across 40 tasks: 273,465 frames in all.</p>
+  </div>
+  <figure class="panel">
+    <h3>One action, as the robot sees it</h3>
+    <div class="act" id="act"></div>
+    <figcaption>Figure 2. A single 7-number action, the robot's output for one tenth of a second. Values are normalised to the range −1 to +1; the line in each bar is zero. Example values.</figcaption>
+  </figure>
+</div></section>
+
+<section class="band" id="history" style="background:var(--panel)"><div class="wrap two">
+  <div>
+    <h2>A short history: three threads that meet in this project</h2>
+    <p>OrbitVLA sits where three lines of research cross. <span style="color:var(--mute)">Grey</span> is robot learning, <span style="color:var(--org)">orange</span> is the rise of vision-language-action models, <span style="color:var(--blu)">blue</span> is the idea of running a network in a loop.</p>
+    <p>The short version: around 2023, people discovered you could take a model that already understood images and language from the internet and teach it to output robot actions. That is a <b>VLA</b>. By 2024 the best VLAs had split into two parts, a big "brain" that understands the scene and a small, fast "action expert" that produces smooth motion. OrbitVLA asks a narrow question about that small part: should it be a fixed stack of layers, or one block that loops as many times as the situation needs?</p>
+    <p class="small">The two 2026 papers plan.md builds on (RD-VLA and LoopVLA) are listed as cited. AUDIT.md notes their arXiv IDs have not been verified yet, so treat them as pointers, not settled results.</p>
+  </div>
+  <div class="tl" id="tl"></div>
+</div></section>
+
+<section class="band" id="concepts"><div class="wrap">
+  <h2>Core concepts, one at a time</h2>
+  <p class="lede">Each idea below is one piece of station 3 in Figure 1, or something it depends on. Read them in order; each builds on the last.</p>
+
+  <div class="concept">
+    <div>
+      <div class="kicker">Concept 1 · Features from a frozen brain</div>
+      <h3>The VLM turns pixels and words into numbers the head can use</h3>
+      <p>A <b>vision-language model</b> (VLM) is a large neural network trained on internet images and text. It chops each image into small patches, turns every patch and every word into a <b>token</b>, and passes the tokens through many transformer layers. What comes out is one long vector of numbers per token, called a <b>feature</b> or <b>hidden state</b>. Features encode meaning: "red mug, left of plate, gripper above it".</p>
+      <p>Here the VLM is <b>Qwen3-VL-2B</b> (2 billion parameters). For one camera frame plus instruction it produces about 150 tokens, each a vector of 2,048 numbers. We pad that to 168 tokens.</p>
+      <p class="why">We <b>freeze</b> the VLM (never update its weights) and run it once over the data, saving the features to disk. This is <b>feature caching</b>: training the small action head then takes minutes instead of days, and every head sees exactly the same inputs.</p>
+    </div>
+    <figure class="panel">
+      <svg viewBox="0 0 420 210" role="img" aria-label="168 tokens, each a vector of 2048 numbers, form the feature grid passed to the action head" style="width:100%;height:auto">
+        <g id="grid"></g>
+        <text x="8" y="200" font-size="14" fill="currentColor">168 tokens →</text>
+        <text x="412" y="200" font-size="14" fill="currentColor" text-anchor="end">each: 2,048 numbers ↓</text>
+      </svg>
+      <figcaption>Figure 3. The cached features for one sample: a grid of 168 × 2,048 numbers, about 0.7 MB stored in bf16 (a compact 16-bit number format). The 20,000 cached samples take 13 GB.</figcaption>
+    </figure>
+  </div>
+
+  <div class="concept">
+    <div>
+      <div class="kicker">Concept 2 · Action chunks</div>
+      <h3>Predict a whole stretch of motion at once, not one step</h3>
+      <p>Early policies predicted one action per frame. That tends to jitter: each frame's guess is a little different, and small errors pile up. A 2023 trick called <b>action chunking</b> fixes this: predict the next <b>50 actions</b> in one go, a smooth plan for the next five seconds, then execute some of it and plan again.</p>
+      <p>So the action head's output is not 7 numbers but a <b>50 × 7</b> block. Internally it is padded to 32 columns so robots with different numbers of joints can share one model; a mask says which columns are real.</p>
+      <p class="why">Chunking also explains the latency budget in the project's gate 3. The head does not need to run every 0.1 s, only once per chunk.</p>
+    </div>
+    <figure class="panel">
+      <div class="fig" style="min-height:220px"><svg id="chunk" aria-label="A 50-step action chunk drawn as a smooth path of 50 dots"></svg></div>
+      <figcaption>Figure 4. One action chunk: 50 future hand positions, about 5 seconds of motion, drawn from above. Orange dots are steps the robot will execute before it re-plans.</figcaption>
+    </figure>
+  </div>
+
+  <div class="concept">
+    <div>
+      <div class="kicker">Concept 3 · Flow matching</div>
+      <h3>Start from noise and nudge it, step by step, into a plan</h3>
+      <p>How does the head produce a 50 × 7 block? Not in one shot. It uses <b>flow matching</b> (also called <b>rectified flow</b>), the same family of ideas behind modern image generators.</p>
+      <p>Start with pure random noise, shaped like a chunk. The network looks at the noise, the features and a clock value <b>t</b> (0 = noise, 1 = finished), and predicts a <b>velocity</b>: which direction each number should move. Take a small step that way, advance the clock, repeat. After 10 steps (the <b>ODE steps</b>) the noise has become a smooth plan.</p>
+      <p>Training is simple: blend a real chunk with noise at a random t, and teach the network to predict the straight-line direction from that noise to the real chunk.</p>
+      <p class="why">Important for this project: those 10 steps already run the same network 10 times. Flow matching is itself a kind of loop. Keep that in mind for concept 4.</p>
+    </div>
+    <figure class="panel">
+      <div class="fig" style="min-height:260px"><svg id="flow" aria-label="Noise points move along straight lines into the shape of a smooth trajectory as t goes from 0 to 1"></svg></div>
+      <div class="ctl">
+        <button id="play" type="button">Play</button>
+        <input id="tt" type="range" min="0" max="1" step="0.01" value="0.35" aria-label="Flow time t">
+        <span class="read" id="tread">t = 0.35</span>
+      </div>
+      <figcaption>Figure 5. Drag the clock. Each dot is one of the 50 steps of a chunk; faint lines show the straight path each takes from noise (t = 0) to the real plan (t = 1). The network's job is to predict those directions.</figcaption>
+    </figure>
+  </div>
+
+  <div class="concept">
+    <div>
+      <div class="kicker">Concept 4 · Looped (weight-tied) transformers</div>
+      <h3>Reuse one block K times instead of stacking different ones</h3>
+      <p>A normal network is a stack of different layers, each with its own weights. The baseline head, <b>R0</b>, is 4 such layers. A <b>looped</b> or <b>weight-tied</b> network instead has a short entry (<b>prelude</b>), one <b>core</b> block that it runs <b>K</b> times, and an exit (<b>coda</b>). Same weights every pass, so more loops cost compute, not memory.</p>
+      <p>Three details make loops work. <b>Input injection</b>: every loop gets the original features mixed back in so it does not forget the scene. A <b>loop embedding</b> tells the block which pass it is on. And <b>deep supervision</b>: the coda reads out an answer after every loop and each is graded, later loops weighted more, so every pass has to improve the answer.</p>
+      <p class="why">The hope: easy moments need K = 1, hard contact-rich moments get K = 8, with no extra parameters. The catch: with 10 flow steps, R1 at K = 4 uses 130 layer evaluations per chunk versus R0's 40. Comparisons must be made at equal compute.</p>
+    </div>
+    <figure class="panel">
+      <div class="ctl" style="margin-top:0" role="group" aria-label="Loop depth K">
+        <span style="font-weight:600">Loops K:</span>
+        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="4" aria-pressed="true">4</button><button type="button" data-k="8">8</button>
+      </div>
+      <div class="stack2" style="margin-top:14px">
+        <div><div class="small" style="margin-bottom:6px">R0: 4 different layers</div><div class="tiles" id="t0"></div></div>
+        <div><div class="small" style="margin-bottom:6px" id="t1h">R1: same core, looped</div><div class="tiles" id="t1"></div></div>
+      </div>
+      <div class="cnt" id="cnt"></div>
+      <figcaption>Figure 6. One velocity prediction (one flow step), read top to bottom. Both heads have 4 distinct layers' worth of weights; R1 spends more compute as K grows. Orange marks where an answer is read out.</figcaption>
+    </figure>
+  </div>
+
+  <div class="concept">
+    <div>
+      <div class="kicker">Concept 5 · Early exit and the sufficiency gate</div>
+      <h3>Let the model decide when it has thought enough</h3>
+      <p>If every loop produces an answer, you can stop early. Run R3 adds a tiny classifier, the <b>sufficiency gate</b>, that looks at the state after each loop and outputs "good enough" or "keep going". That is <b>adaptive computation</b>: free-space reaching might exit at K = 1, a fiddly grasp might go to K = 8.</p>
+      <p>The gate is trained with labels made from the model itself: loop k counts as sufficient when its answer is within 5% of the final loop's. Note what that rewards. The gate learns "my later loops would not change this much", which is not the same as "this answer is correct".</p>
+    </div>
+    <figure class="panel">
+      <table><thead><tr><th>Situation</th><th class="n">Loops used</th><th>Why</th></tr></thead><tbody>
+        <tr><td>Reaching through empty space</td><td class="n">1–2</td><td>Answer stops changing almost at once</td></tr>
+        <tr><td>Lining up the gripper</td><td class="n">3–4</td><td>Later loops still refine the angle</td></tr>
+        <tr><td>Grasping a tipped mug</td><td class="n">6–8</td><td>Contact is uncertain; loops keep revising</td></tr>
+      </tbody></table>
+      <figcaption>Figure 7. The behaviour the gate is meant to learn (an illustration of intent, not a measured result).</figcaption>
+    </figure>
+  </div>
+
+  <div class="concept">
+    <div>
+      <div class="kicker">Concept 6 · Mixture of experts and distillation</div>
+      <h3>Two add-ons the later runs test</h3>
+      <p><b>Mixture of experts (MoE)</b>, used in R2 and R3: the core's feed-forward part is split into 8 smaller "expert" networks, and a <b>router</b> sends each token to the 2 that suit it best. More total parameters, but only a quarter of them run for any token. A <b>load-balancing loss</b> stops the router from sending everything to the same two experts.</p>
+      <p><b>Distillation</b>, used in R3: a big, strong <b>teacher</b> policy (planned: π0.5 from Physical Intelligence, or NVIDIA GR00T) is run over the dataset once, and its predicted chunks are saved. The small student is then trained to match the teacher as well as the human demonstrations. <b>Self-distillation</b> is the same trick inside one model: loop 2 learns to imitate loop 4.</p>
+      <p class="why">Neither is used in the first experiment, which trains only on the human demonstrations.</p>
+    </div>
+    <figure class="panel">
+      <svg viewBox="0 0 400 190" role="img" aria-label="A router sends one token to 2 of 8 experts" style="width:100%;height:auto">
+        <rect x="10" y="78" width="70" height="34" rx="8" fill="var(--blu)"/><text x="45" y="100" text-anchor="middle" font-size="14" fill="#fff">token</text>
+        <rect x="104" y="78" width="70" height="34" rx="8" fill="#5a6270"/><text x="139" y="100" text-anchor="middle" font-size="14" fill="#fff">router</text>
+        <path d="M80 95h22" stroke="currentColor" stroke-width="2"/>
+        <g id="experts"></g>
+      </svg>
+      <figcaption>Figure 8. Mixture of experts: the router picks 2 of 8 experts (orange) for this token; the other 6 sit idle.</figcaption>
+    </figure>
+  </div>
+</div></section>
+
+<section class="band" id="project" style="background:var(--panel)"><div class="wrap two">
+  <div>
+    <h2>The OrbitVLA experiment: four heads, everything else held fixed</h2>
+    <p>The project is a <b>controlled experiment</b>. The VLM, the data, the chunk length and the training recipe are identical across four runs; only the action head changes. That way any difference in results can be blamed on the head alone.</p>
+    <p>It is planned in three phases: <b>pretrain</b> R0 to R2 on demonstration data; <b>distill</b> R3 from a teacher; then <b>fine-tune</b> on simulator benchmarks and train the early-exit gate.</p>
+    <h3 style="margin-top:22px">The three go/no-go gates</h3>
+    <p><b>1. Depth must matter.</b> On the same trained model, K = 4 must beat K = 1 by 5 to 10 points of task success on long or precise tasks.<br><b>2. Smaller, not worse.</b> The looped heads must match R0 with at least 40% fewer unique head parameters.<br><b>3. Fast enough.</b> With the gate on, R3 must support 15 to 30 Hz control.</p>
+    <p class="small">AUDIT.md records known problems with this plan, for example that gate 2 cannot pass as written because the MoE heads have more parameters, not fewer.</p>
+  </div>
+  <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>Run</th><th>Head</th><th class="n">Weights</th><th class="n">Layer evals per chunk</th></tr></thead>
+      <tbody>
+        <tr><td><b>R0</b> control</td><td>4 different layers</td><td class="n">18.5M</td><td class="n">40</td></tr>
+        <tr><td><b>R1</b> dense loop</td><td>prelude + core × K + coda</td><td class="n">19.5M</td><td class="n">40 to 250</td></tr>
+        <tr><td><b>R2</b> MoE loop</td><td>as R1, core is 8-expert MoE</td><td class="n">48.9M (23.7M active)</td><td class="n">40 to 250</td></tr>
+        <tr><td><b>R3</b> distilled</td><td>R2 + gate + teacher</td><td class="n">49.0M</td><td class="n">adaptive</td></tr>
+      </tbody>
+    </table>
+    <p class="small" style="margin-top:10px">Layer evals assume 10 flow steps; for R1 to R3 the range runs from K = 1 to K = 8. Parameter counts are from <code>param_report()</code> at full size.</p>
+  </div>
+</div></section>
+
+<section class="band" id="results"><div class="wrap two">
+  <div>
+    <h2>Where we are: early numbers show no depth effect yet</h2>
+    <p>Experiment 1 trains <b>R0</b> and <b>R1</b> (looped, trained with K drawn from 1 to 8 so it can run at any depth) on 20,000 cached LIBERO frames. Every 1,000 steps each model samples full action chunks for held-out demonstrations it never trained on, and we measure the <b>chunk error</b>: the average squared gap between its plan and the human's. Lower is better.</p>
+    <p>So far R1 learns more slowly than R0, and running it with more loops barely changes its error. At step 4,000 K = 4 beats K = 1 by about 2.5%, a gap small enough to be noise with one training run.</p>
+    <p class="why">Remember the limits: chunk error is an offline proxy, not task success, and this is a single seed. The fair comparison, at equal compute, comes from the final grid of loops × flow steps.</p>
+    <p class="small">Interim snapshot taken mid-run: R0 at step 9,000 of 10,000, R1 at step 4,000. Final numbers will replace these.</p>
+  </div>
+  <figure class="panel">
+    <div class="fig" style="min-height:280px"><svg id="res" aria-label="Held-out chunk error over training steps for R0 and R1 at K equals 4"></svg></div>
+    <div class="scroll" style="margin-top:12px"><table>
+      <thead><tr><th class="n">Step</th><th class="n">R0</th><th class="n">R1 K=1</th><th class="n">K=2</th><th class="n">K=4</th><th class="n">K=8</th></tr></thead>
+      <tbody id="rtab"></tbody>
+    </table></div>
+    <figcaption>Figure 9. Held-out chunk error (lower is better). Orange marks the best R1 depth at each step.</figcaption>
+  </figure>
+</div></section>
+
+<section class="band" id="glossary" style="background:var(--panel)"><div class="wrap">
+  <h2>Glossary</h2>
+  <dl id="gl"></dl>
+</div></section>
+
+<section class="band" id="code"><div class="wrap two">
+  <div>
+    <h2>Find each idea in the code</h2>
+    <p>The repository is small. If you want to read one file first, read <code>orbitvla/heads.py</code>: the whole looped head is about 60 lines.</p>
+    <p class="small">Also worth reading: <code>plan.md</code> (the original plan), <code>AUDIT.md</code> (where the code departs from it, with IDs A1 to A8) and <code>experiments/exp1.md</code> (this experiment's design).</p>
+  </div>
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>Concept</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>Feature caching (concept 1)</td><td><code>orbitvla/cache_features.py</code></td></tr>
+      <tr><td>Action chunks, masks</td><td><code>orbitvla/data.py</code></td></tr>
+      <tr><td>Flow matching loss (concept 3)</td><td><code>orbitvla/losses.py</code>: <code>flow_targets</code>, <code>velocity_loss</code></td></tr>
+      <tr><td>Looped head, gate (concepts 4, 5)</td><td><code>orbitvla/heads.py</code>: <code>LoopedHead</code></td></tr>
+      <tr><td>Mixture of experts (concept 6)</td><td><code>orbitvla/blocks.py</code>: <code>MoEFFN</code></td></tr>
+      <tr><td>Run presets R0 to R3</td><td><code>orbitvla/config.py</code></td></tr>
+      <tr><td>Training and depth sweep</td><td><code>orbitvla/train.py</code>, <code>scripts/exp1.sh</code></td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<footer class="band foot"><div class="wrap"><p class="small">OrbitVLA primer, written for newcomers. Interim results are from a single seed and will change when the run finishes.</p></div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const ns='http://www.w3.org/2000/svg';
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+/* Figure 2: one action */
+const acts=[['Move forward',0.42],['Move sideways',-0.18],['Move up',-0.55],['Tilt (roll)',0.04],['Tilt (pitch)',-0.09],['Turn (yaw)',0.21],['Gripper',1]];
+$('#act').innerHTML=acts.map(([n,v])=>{const l=v<0?50+v*50:50,w=Math.abs(v)*50;return `<span>${n}</span><span class="bar"><i style="left:${l}%;width:${w}%"></i></span><span class="v">${v>0?'+':''}${v.toFixed(2)}</span>`}).join('');
+
+/* history */
+const ev=[
+['2016','r','Robots learn straight from pixels','End-to-end neural network policies map camera images to motor commands, trained on a few tasks at a time.'],
+['2018','l','Universal Transformer','Shows a transformer can reuse one layer many times, with a learned decision about when to stop.'],
+['2019','l','ALBERT shares weights across layers','A language model ties all its layers together and stays competitive with far fewer parameters.'],
+['2022','l','Flow matching and rectified flow','A simpler way to train generative models: learn straight-line directions from noise to data.'],
+['2022','v','RT-1 from Google','One transformer policy trained on a large fleet’s demonstrations handles hundreds of everyday instructions.'],
+['2023','v','RT-2 coins “vision-language-action model”','An internet-trained VLM is fine-tuned to output robot actions as tokens, and carries over web knowledge.'],
+['2023','r','Action chunking and Diffusion Policy','Predicting a block of future actions, generated from noise, gives far smoother and more reliable motion.'],
+['2023','r','LIBERO and Open X-Embodiment','A standard simulated benchmark, and a shared dataset pooled from dozens of labs and many robot types.'],
+['2024','v','OpenVLA and π0','An open 7B VLA; then π0 pairs a VLM brain with a separate flow-matching “action expert” producing 50-step chunks.'],
+['2025','v','SmolVLA, π0.5, GR00T N1','Small open VLAs for community hardware, and stronger brain-plus-action-expert models from industry.'],
+['2025','l','Recurrent-depth language models','Looped LMs show reasoning improves when the model is allowed more loops at test time.'],
+['2026','v','RD-VLA, LoopVLA (cited by plan.md)','Bring looped depth and learned early exit to action heads. OrbitVLA combines and tests both.']];
+const tag={r:'robot learning',v:'VLA',l:'looping'};
+$('#tl').innerHTML=ev.map(([y,k,t,d])=>`<div class="ev t-${k}"><div class="yr">${y}</div><div class="tx"><b>${t}</b><span class="tag">${tag[k]}</span><br><span class="mute">${d}</span></div></div>`).join('');
+
+/* Figure 3 grid */
+{let g='',s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;for(let r=0;r<10;r++)for(let c=0;c<26;c++){g+=`<rect x="${8+c*15.6}" y="${8+r*17}" width="13" height="14" rx="2" fill="var(--blu)" opacity="${(0.15+0.85*rnd()).toFixed(2)}"/>`}$('#grid').innerHTML=g}
+
+/* shared trajectory */
+const N=50;let s0=11;const rnd=()=>(s0=s0*16807%2147483647)/2147483647;
+const target=[...Array(N)].map((_,i)=>{const u=i/(N-1);return[0.08+0.84*u,0.78-0.62*Math.sin(Math.PI*u*0.9)+0.08*u]});
+const noise=target.map(()=>[0.05+0.9*rnd(),0.08+0.84*rnd()]);
+
+/* Figure 4 chunk */
+const chunk=$('#chunk');
+const drawChunk=()=>{const W=chunk.clientWidth,H=chunk.clientHeight,m=18;const X=x=>m+x*(W-2*m),Y=y=>m+y*(H-2*m);
+let h=`<path d="M${target.map(p=>X(p[0])+' '+Y(p[1])).join('L')}" fill="none" stroke="${css('--line')}" stroke-width="3"/>`;
+h+=target.map((p,i)=>`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${i<15?5:4}" fill="${i<15?css('--org'):css('--mute')}"/>`).join('');
+h+=`<text x="${X(target[0][0])}" y="${Y(target[0][1])+22}" font-size="14" fill="${css('--ink')}">now</text><text x="${X(target[N-1][0])}" y="${Y(target[N-1][1])+22}" font-size="14" text-anchor="end" fill="${css('--ink')}">+5 s</text>`;
+chunk.innerHTML=h};
+const roC=new ResizeObserver(drawChunk);roC.observe(chunk);
+
+/* Figure 5 flow */
+const flow=$('#flow'),tt=$('#tt'),tread=$('#tread');
+const drawFlow=()=>{const t=+tt.value,W=flow.clientWidth,H=flow.clientHeight,m=14;const X=x=>m+x*(W-2*m),Y=y=>m+y*(H-2*m);
+const pts=target.map((p,i)=>[(1-t)*noise[i][0]+t*p[0],(1-t)*noise[i][1]+t*p[1]]);
+let h=target.map((p,i)=>`<line x1="${X(noise[i][0])}" y1="${Y(noise[i][1])}" x2="${X(p[0])}" y2="${Y(p[1])}" stroke="${css('--line')}" stroke-width="1"/>`).join('');
+if(t>0.6)h+=`<path d="M${pts.map(p=>X(p[0])+' '+Y(p[1])).join('L')}" fill="none" stroke="${css('--org')}" stroke-opacity="${((t-0.6)/0.4).toFixed(2)}" stroke-width="2.5"/>`;
+h+=pts.map(p=>`<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="4.5" fill="${t>0.98?css('--org'):css('--blu')}"/>`).join('');
+flow.innerHTML=h;tread.textContent=`t = ${t.toFixed(2)}${t===0?' (noise)':t===1?' (plan)':''}`};
+tt.addEventListener('input',drawFlow);
+const roF=new ResizeObserver(drawFlow);roF.observe(flow);
+let anim=null;
+$('#play').addEventListener('click',()=>{if(anim){cancelAnimationFrame(anim);anim=null;$('#play').textContent='Play';return}
+let v=+tt.value>=1?0:+tt.value;$('#play').textContent='Pause';const step=()=>{v=Math.min(1,v+0.006);tt.value=v;drawFlow();if(v<1)anim=requestAnimationFrame(step);else{anim=null;$('#play').textContent='Play'}};step()});
+
+/* Figure 6 loops */
+const setK=K=>{document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.k===K));
+$('#t0').innerHTML=['layer 1','layer 2','layer 3','layer 4'].map((n,i)=>`<div class="tile ${i===3?'out':'u'}">${n}${i===3?' → answer':''}</div>`).join('');
+let r=`<div class="tile p">prelude</div>`;for(let k=1;k<=K;k++)r+=`<div class="tile c">loop ${k}: core (2 layers)</div><div class="tile out">coda → answer ${k}</div>`;
+$('#t1').innerHTML=r;$('#t1h').textContent=`R1: same core, looped ${K}×`;
+const ev1=(1+3*K)*10;
+$('#cnt').innerHTML=`<div><b>4</b><span>distinct layers, both heads</span></div><div><b>40</b><span>layer evals per chunk, R0</span></div><div><b>${ev1}</b><span>layer evals per chunk, R1 at K = ${K}</span></div><div><b>${(ev1/40).toFixed(1)}×</b><span>R1 compute vs R0</span></div>`};
+document.querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>setK(+b.dataset.k)));
+setK(4);
+
+/* Figure 8 experts */
+{let g='';const on=[2,5];for(let i=0;i<8;i++){const y=8+i*22.5,a=on.includes(i);g+=`<path d="M174 95 C 220 95, 230 ${y+9}, 268 ${y+9}" fill="none" stroke="${a?'var(--org)':'currentColor'}" stroke-opacity="${a?1:.18}" stroke-width="${a?2.5:1.2}"/><rect x="270" y="${y}" width="120" height="18" rx="4" fill="${a?'var(--org)':'var(--line)'}"/><text x="330" y="${y+14}" text-anchor="middle" font-size="13" fill="${a?'#fff':'currentColor'}">expert ${i+1}</text>`}$('#experts').innerHTML=g}
+
+/* Figure 9 results (interim, from runs/exp1 logs) */
+const R0=[[1,.2464],[2,.1783],[3,.1546],[4,.1494],[5,.1371],[6,.1289],[7,.1233],[8,.1228],[9,.1204]];
+const R1=[[1,[.2491,.2436,.2450,.2470]],[2,[.2025,.2074,.2078,.2092]],[3,[.1698,.1668,.1677,.1696]],[4,[.1606,.1570,.1566,.1577]]];
+$('#rtab').innerHTML=R0.map(([st,v])=>{const r=R1.find(x=>x[0]===st);const ks=r?r[1]:null;const best=ks?Math.min(...ks):null;
+return `<tr><td class="n">${st},000</td><td class="n">${v.toFixed(3)}</td>${ks?ks.map(x=>`<td class="n${x===best?' best':''}">${x.toFixed(3)}</td>`).join(''):'<td class="n mute" colspan="4">still training</td>'}</tr>`}).join('');
+const res=$('#res');
+const drawRes=()=>{const W=res.clientWidth,H=res.clientHeight,ml=46,mr=W<520?64:84,mt=14,mb=34;
+const X=s=>ml+(s-1)/(10-1)*(W-ml-mr),Y=v=>mt+(0.26-v)/(0.26-0.10)*(H-mt-mb);
+let h='';for(const v of[0.10,0.14,0.18,0.22,0.26]){h+=`<line x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${css('--line')}"/><text x="${ml-8}" y="${Y(v)+5}" font-size="13" text-anchor="end" fill="${css('--mute')}">${v.toFixed(2)}</text>`}
+for(const s of(W<520?[1,4,7,10]:[1,2,3,4,5,6,7,8,9,10]))h+=`<text x="${X(s)}" y="${H-12}" font-size="13" text-anchor="middle" fill="${css('--mute')}">${s}k</text>`;
+const line=(pts,c,w,dash)=>`<path d="M${pts.map(([s,v])=>X(s)+' '+Y(v)).join('L')}" fill="none" stroke="${c}" stroke-width="${w}" ${dash?'stroke-dasharray="5 5"':''}/>`;
+h+=line(R0,css('--ink'),2.5);h+=line(R1.map(([s,k])=>[s,k[0]]),css('--blu'),1.5,true);h+=line(R1.map(([s,k])=>[s,k[2]]),css('--blu'),3);
+const l0=R0[R0.length-1],l1=R1[R1.length-1];
+h+=`<text x="${X(l0[0])+8}" y="${Y(l0[1])+5}" font-size="14" fill="${css('--ink')}" style="paint-order:stroke;stroke:${css('--bg')};stroke-width:4px">R0</text>`;
+h+=`<text x="${X(l1[0])+8}" y="${Y(l1[1][2])-4}" font-size="14" fill="${css('--blu')}" style="paint-order:stroke;stroke:${css('--bg')};stroke-width:4px">R1 K=4</text>`;
+h+=`<text x="${X(l1[0])+8}" y="${Y(l1[1][0])+14}" font-size="13" fill="${css('--blu')}" style="paint-order:stroke;stroke:${css('--bg')};stroke-width:4px">K=1</text>`;
+h+=`<text x="${X(1)}" y="${mt+4}" font-size="13" fill="${css('--mute')}">chunk error</text>`;
+res.innerHTML=h};
+const roR=new ResizeObserver(drawRes);roR.observe(res);
+
+/* glossary */
+const gl=[['Action','The numbers a policy outputs for one time step: here 3 for moving the hand, 3 for rotating it, 1 for the gripper.'],['Action chunk','A block of future actions predicted at once; here 50 steps, about 5 seconds.'],['Behaviour cloning','Learning a policy by copying recorded human demonstrations.'],['bf16','A 16-bit number format that halves memory with little loss of accuracy.'],['Coda','The exit block of a looped head that turns its state into an answer.'],['Deep supervision','Grading the answer after every loop, not just the last one.'],['Demonstration (episode)','One recorded attempt at a task, frame by frame.'],['Distillation','Training a small student model to imitate a larger teacher model.'],['Feature','A vector of numbers a network computes to describe part of its input.'],['Flow matching','Generating data by learning directions that carry noise to real samples.'],['Freeze','Keep a network’s weights fixed during training.'],['Layer evaluation','One pass through one transformer layer; our unit of compute.'],['LIBERO','A simulated robot-arm benchmark with 4 suites of 10 kitchen and tabletop tasks.'],['Loop depth K','How many times the core block runs per prediction.'],['MoE','Mixture of experts: many small sub-networks, a router picks a few per token.'],['ODE step','One step of turning noise into a plan in flow matching; 10 here.'],['Policy','The function from observations to actions that controls the robot.'],['Prelude','The entry block of a looped head, run once.'],['Proprioception','The robot’s sense of its own joint positions.'],['Sufficiency gate','A classifier that decides when the looped head can stop.'],['Token','One piece of input (an image patch or a word piece) as the model sees it.'],['VLA','Vision-language-action model: sees images, reads instructions, outputs actions.'],['VLM','Vision-language model: sees images and reads text, outputs text or features.'],['Weight tying','Using the same weights in more than one place in a network.']];
+$('#gl').innerHTML=gl.map(([t,d])=>`<div><dt>${t}</dt><dd>${d}</dd></div>`).join('');
+
+/* reduced motion: stop the token */
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.querySelectorAll('.spin').forEach(e=>e.remove());
+}
+</script>
+</body>
+</html>

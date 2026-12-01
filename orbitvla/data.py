@@ -11,6 +11,8 @@ Shard format (torch.save of a dict, one file per shard, N samples):
     actions        (N, chunk_len, action_dim)  float  normalized, zero-padded dims
     action_mask    (N, action_dim)   bool   valid dims for this embodiment
     teacher_actions (optional, same shape as actions)
+    episode_index  (optional, N)     long   source episode: train/val split is by episode
+    task_index     (optional, N)     long   source task
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from torch.utils.data import Dataset
 from .config import DataConfig
 
 KEYS = ("ctx", "ctx_pad_mask", "proprio", "actions", "action_mask")
+OPTIONAL_KEYS = ("teacher_actions", "episode_index", "task_index")
 
 
 class CachedFeatureDataset(Dataset):
@@ -36,7 +39,7 @@ class CachedFeatureDataset(Dataset):
         if not self.shards:
             raise FileNotFoundError(f"no *.pt shards under {root}")
         self.parts = [torch.load(p, map_location="cpu", mmap=True) for p in self.shards]
-        self.keys = [k for k in (*KEYS, "teacher_actions") if all(k in p for p in self.parts)]
+        self.keys = [k for k in (*KEYS, *OPTIONAL_KEYS) if all(k in p for p in self.parts)]
         missing = set(KEYS) - set(self.keys)
         if missing:
             raise KeyError(f"shards missing keys: {sorted(missing)}")
@@ -51,6 +54,24 @@ class CachedFeatureDataset(Dataset):
         s = bisect.bisect_right(self.offsets, i) - 1
         j = i - self.offsets[s]
         return {k: self.parts[s][k][j].clone() for k in self.keys}
+
+
+    def column(self, key: str) -> torch.Tensor | None:
+        """A small per-sample column (e.g. episode_index) across all shards, or None."""
+        if key not in self.keys:
+            return None
+        return torch.cat([p[key] for p in self.parts])
+
+
+def episode_split(episodes: torch.Tensor, val_frac: float, seed: int = 0) -> tuple[list[int], list[int]]:
+    """Split sample indices so no episode is in both train and val. Neighbouring
+    frames are near-duplicates, so a per-frame random split leaks val into train."""
+    eps = episodes.unique()
+    g = torch.Generator().manual_seed(seed)
+    n_val = max(1, round(len(eps) * val_frac))
+    val_eps = eps[torch.randperm(len(eps), generator=g)[:n_val]]
+    is_val = torch.isin(episodes, val_eps)
+    return (~is_val).nonzero().squeeze(1).tolist(), is_val.nonzero().squeeze(1).tolist()
 
 
 def read_manifest(root: str | Path) -> dict | None:

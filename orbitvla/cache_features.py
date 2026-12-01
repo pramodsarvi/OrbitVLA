@@ -29,6 +29,7 @@ import torch
 
 PAD_ACTION_DIM = 32
 PAD_PROPRIO_DIM = 32
+META_KEYS = ("episode_index", "task_index")
 
 
 # --------------------------------------------------------------------------- normalization
@@ -81,7 +82,7 @@ class HFVLMEncoder:
         self.name, self.layer, self.device, self.image_size = model_id, layer, device, image_size
         self.proc = AutoProcessor.from_pretrained(model_id)
         self.proc.tokenizer.padding_side = "right"
-        self.model = AutoModelForImageTextToText.from_pretrained(model_id, torch_dtype=torch.bfloat16).to(device).eval()
+        self.model = AutoModelForImageTextToText.from_pretrained(model_id, dtype=torch.bfloat16).to(device).eval()
         cfg = self.model.config
         self.hidden_size = getattr(getattr(cfg, "text_config", cfg), "hidden_size")
 
@@ -96,12 +97,113 @@ class HFVLMEncoder:
                                               {"type": "text", "text": txt}]}]
                 for ims, txt in zip(images, texts)]
         inputs = self.proc.apply_chat_template(msgs, tokenize=True, add_generation_prompt=False, return_dict=True,
-                                               return_tensors="pt", padding=True).to(self.device)
+                                               return_tensors="pt", processor_kwargs={"padding": True}).to(self.device)
         out = self.model(**inputs, output_hidden_states=True)
         return out.hidden_states[self.layer].to(torch.bfloat16), inputs["attention_mask"].bool()
 
 
 # --------------------------------------------------------------------------- data source
+
+def select_frames(n: int, frame_stride: int, max_frames: int | None) -> list[int]:
+    """Every `frame_stride`-th frame, then thinned *evenly* to `max_frames`. Taking the
+    first N would keep only the first few episodes/tasks (data is stored episode by episode)."""
+    idx = list(range(0, n, frame_stride))
+    if max_frames and len(idx) > max_frames:
+        idx = [idx[i] for i in torch.linspace(0, len(idx) - 1, max_frames).round().long().tolist()]
+    return idx
+
+
+def resolve_root(repo_id: str, root: str | None) -> Path:
+    """Local LeRobot v3 dataset dir. Downloads into lerobot's own hub cache, so a
+    dataset LeRobotDataset already fetched is reused, not downloaded twice."""
+    if root:
+        return Path(root)
+    from huggingface_hub import snapshot_download
+
+    cache = Path.home() / ".cache" / "huggingface" / "lerobot" / "hub"
+    return Path(snapshot_download(repo_id, repo_type="dataset", cache_dir=cache))
+
+
+def _decode_rows(job: tuple) -> list[list]:
+    """Worker: read one parquet file's image columns for the given rows, decode PNG,
+    resize. Runs in a separate process: decoding in the main process starves the GPU."""
+    import io
+
+    import numpy as np
+    import pyarrow.parquet as pq
+    from PIL import Image
+
+    path, cams, rows, size = job
+    tab = pq.read_table(path, columns=cams).take(rows).to_pylist()
+    out = []
+    for im in tab:
+        ims = []
+        for c in cams:
+            img = Image.open(io.BytesIO(im[c]["bytes"])).convert("RGB")
+            if size:
+                img = img.resize((size, size))
+            ims.append(np.array(img))
+        out.append(ims)
+    return out
+
+
+def parquet_samples(root: Path, chunk_len: int, frame_stride: int, max_frames: int | None,
+                    num_workers: int = 16, image_size: int | None = None) -> tuple[Iterator[dict], dict, int]:
+    """Same output as lerobot_samples, read straight from a LeRobot v3 dataset's parquet
+    files (images stored inline). LeRobotDataset loads parquet via datasets.from_parquet,
+    which writes a full Arrow copy (~dataset size) to ~/.cache; this reads only what it needs.
+    """
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    info = json.loads((root / "meta" / "info.json").read_text())
+    cams = [k for k, v in info["features"].items() if v["dtype"] in ("image", "video")]
+    if any(info["features"][c]["dtype"] == "video" for c in cams):
+        raise NotImplementedError("video-backed dataset: use --reader lerobot")
+    tt = pq.read_table(root / "meta" / "tasks.parquet").to_pylist()
+    tasks = {r["task_index"]: r.get("task", r.get("__index_level_0__")) for r in tt}
+
+    files = sorted((root / "data").glob("*/*.parquet"))
+    cols = ["episode_index", "frame_index", "task_index", "observation.state", "action"]
+    parts, where = [], []
+    for fi, f in enumerate(files):
+        t = pq.read_table(f, columns=cols)
+        parts.append(t)
+        where += [(fi, r) for r in range(t.num_rows)]
+    def col(name):
+        return np.concatenate([np.asarray(t.column(name).to_pylist()) for t in parts])
+    ep, fr, task = col("episode_index"), col("frame_index"), col("task_index")
+    state = torch.from_numpy(col("observation.state")).float()
+    action = torch.from_numpy(col("action")).float()
+    order = np.lexsort((fr, ep))  # episodes contiguous, frames ascending
+    ep, fr, task, state, action = ep[order], fr[order], task[order], state[order], action[order]
+    where = [where[i] for i in order]
+    ends = np.r_[np.flatnonzero(np.diff(ep)) + 1, len(ep)]  # exclusive end of each row's episode
+    row_end = np.repeat(ends, np.diff(np.r_[0, ends]))
+
+    stats = {"action": quantile_stats(action), "state": quantile_stats(state)}
+    idx = select_frames(len(ep), frame_stride, max_frames)
+
+    def it():
+        import multiprocessing as mp
+
+        by_file: dict[int, list[int]] = {}
+        for i in idx:
+            by_file.setdefault(where[i][0], []).append(i)
+        order = sorted(by_file)
+        jobs = [(str(files[fi]), cams, [where[i][1] for i in by_file[fi]], image_size) for fi in order]
+        # spawn, not fork: the parent may already hold CUDA and pyarrow thread pools
+        with mp.get_context("spawn").Pool(max(1, num_workers)) as pool:
+            for fi, decoded in zip(order, pool.imap(_decode_rows, jobs)):
+                for i, ims in zip(by_file[fi], decoded):
+                    # chunk = actions t .. t+n-1; past episode end, hold the last action (robot stays put)
+                    j = np.minimum(np.arange(i, i + chunk_len), row_end[i] - 1)
+                    yield {"images": [torch.from_numpy(a).permute(2, 0, 1).contiguous() for a in ims],
+                           "text": tasks[int(task[i])], "state": state[i], "actions": action[j],
+                           "episode_index": int(ep[i]), "task_index": int(task[i])}
+
+    return it(), stats, len(idx)
+
 
 def lerobot_samples(repo_id: str, chunk_len: int, frame_stride: int, max_frames: int | None,
                     root: str | None, num_workers: int) -> tuple[Iterator[dict], dict, int]:
@@ -116,7 +218,7 @@ def lerobot_samples(repo_id: str, chunk_len: int, frame_stride: int, max_frames:
     cols = ds.hf_dataset.with_format("torch")
     stats = {"action": quantile_stats(torch.stack(list(cols["action"]))),
              "state": quantile_stats(torch.stack(list(cols["observation.state"])))}
-    idx = list(range(0, len(ds), frame_stride))[: max_frames or None]
+    idx = select_frames(len(ds), frame_stride, max_frames)
     cams = list(meta.camera_keys)
 
     def it():
@@ -130,7 +232,8 @@ def lerobot_samples(repo_id: str, chunk_len: int, frame_stride: int, max_frames:
                 a = a.clone()
                 a[last + 1:] = a[last]
             yield {"images": [(item[c] * 255).round().clamp(0, 255).to(torch.uint8) for c in cams],
-                   "text": item["task"], "state": item["observation.state"], "actions": a}
+                   "text": item["task"], "state": item["observation.state"], "actions": a,
+                   "episode_index": int(item["episode_index"]), "task_index": int(item["task_index"])}
 
     return it(), stats, len(idx)
 
@@ -159,6 +262,9 @@ class ShardWriter:
             st, _ = pad_dims(normalize(r["state"], stats["state"]), PAD_PROPRIO_DIM)
             for k, v in (("ctx", ctx), ("ctx_pad_mask", pad), ("proprio", st), ("actions", act), ("action_mask", amask)):
                 self.buf.setdefault(k, []).append(v)
+            for k in META_KEYS:  # optional per-sample ids (episode-level val split, per-task eval)
+                if k in r:
+                    self.buf.setdefault(k, []).append(torch.tensor(r[k], dtype=torch.long))
             self.n += 1
             if len(self.buf["ctx"]) >= self.shard_size:
                 self.flush()
@@ -169,6 +275,29 @@ class ShardWriter:
         torch.save({k: torch.stack(v) for k, v in self.buf.items()}, self.out / f"shard_{self.n_shards:05d}.pt")
         self.n_shards += 1
         self.buf = {}
+
+
+def prefetch(it: Iterator[dict], depth: int = 256) -> Iterator[dict]:
+    """Run the (CPU-bound) sample reader in a thread so it overlaps the GPU encoder."""
+    import queue
+    import threading
+
+    q: queue.Queue = queue.Queue(depth)
+    end = object()
+
+    def work():
+        try:
+            for x in it:
+                q.put(x)
+        except BaseException as e:  # surface reader errors in the main thread
+            q.put(e)
+        q.put(end)
+
+    threading.Thread(target=work, daemon=True).start()
+    while (x := q.get()) is not end:
+        if isinstance(x, BaseException):
+            raise x
+        yield x
 
 
 def cache(samples: Iterator[dict], n_total: int, stats: dict, encoder: Encoder, out: Path, *,
@@ -223,16 +352,26 @@ def main(argv=None):
     ap.add_argument("--max-frames", type=int, default=None)
     ap.add_argument("--batch-size", type=int, default=8)
     ap.add_argument("--shard-size", type=int, default=512)
-    ap.add_argument("--num-workers", type=int, default=4)
+    ap.add_argument("--num-workers", type=int, default=16)
+    ap.add_argument("--reader", choices=["parquet", "lerobot"], default="parquet",
+                    help="parquet: read LeRobot v3 image datasets directly (no Arrow copy); lerobot: LeRobotDataset")
+    ap.add_argument("--cpu-threads", type=int, default=8,
+                    help="torch CPU threads; the default (one per core) makes the image processor "
+                         "~100x slower on a busy many-core host")
     args = ap.parse_args(argv)
+    torch.set_num_threads(args.cpu_threads)
 
     out = Path(args.out)
     if (out / "manifest.json").exists():
         raise SystemExit(f"{out} already has a cache; pick a new --out")
-    samples, stats, n = lerobot_samples(args.repo_id, args.chunk_len, args.frame_stride, args.max_frames,
-                                        args.root, args.num_workers)
+    if args.reader == "parquet":
+        samples, stats, n = parquet_samples(resolve_root(args.repo_id, args.root), args.chunk_len,
+                                            args.frame_stride, args.max_frames, args.num_workers, args.image_size)
+    else:
+        samples, stats, n = lerobot_samples(args.repo_id, args.chunk_len, args.frame_stride, args.max_frames,
+                                            args.root, args.num_workers)
     enc = HFVLMEncoder(args.model_id, args.layer, "cuda" if torch.cuda.is_available() else "cpu", args.image_size)
-    cache(samples, n, stats, enc, out, chunk_len=args.chunk_len, ctx_len=args.ctx_len,
+    cache(prefetch(samples), n, stats, enc, out, chunk_len=args.chunk_len, ctx_len=args.ctx_len,
           batch_size=args.batch_size, shard_size=args.shard_size, source=args.repo_id)
 
 
