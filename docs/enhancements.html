@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrbitVLA Enhancement Plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering review read by the person who will run the GPUs
+   IDEA a scientific plate: one annotated anatomy drawing of the head, numbered callouts keyed to the text
+   PICTURE the looped action head, data flowing left to right, carmine markers where each change attaches
+   COLOUR white / ink #10131a, carmine #c1121f for changes, prussian #0b4f8a for the existing model; night #0f1217
+   TYPE Literata 600 display + Literata text, JetBrains Mono for code only
+   LAYOUT title + conclusion, plate full width beneath; then ranked table, then one section per approach in two columns (prose | code) */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaef);--mute:light-dark(#555c69,#9aa2b1);--rule:light-dark(#dde1e8,#2a303b);--car:light-dark(#c1121f,#ff5a66);--pru:light-dark(#0b4f8a,#6fb0ee);--pane:light-dark(#f5f7fa,#161a22);--box:light-dark(#eaf1f8,#14243a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Literata,Georgia,serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:600;font-size:clamp(32px,4.6vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 18px;text-wrap:balance;max-width:20ch}
+h2{font-weight:600;font-size:clamp(24px,2.6vw,30px);line-height:1.15;letter-spacing:-.01em;margin:0 0 10px;text-wrap:balance}
+h3{font-weight:600;font-size:19px;margin:22px 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.lede{font-size:19px;max-width:62ch}
+.mute{color:var(--mute);font-size:15px}
+nav.scroll{display:flex;gap:6px 18px;flex-wrap:nowrap;overflow-x:auto;border-block:1px solid var(--rule);padding:10px max(5vw,16px);font-size:15px;background:var(--bg)}
+nav a{color:var(--pru);text-decoration:none;white-space:nowrap;flex:none}nav a:hover{text-decoration:underline}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+html{scroll-padding-top:64px}
+.plate{border-top:2px solid var(--ink);margin-top:26px;padding-top:12px}
+.plate .scroll{overflow-x:auto}
+.plate svg{display:block;width:100%;min-width:680px;height:auto}
+svg text{font-family:Literata,Georgia,serif;font-size:14px;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.cap{font-size:15px;color:var(--mute);margin-top:8px;max-width:none}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15.5px}
+th{text-align:left;font-weight:600;border-bottom:2px solid var(--ink);padding:8px 10px;vertical-align:bottom}
+td{border-bottom:1px solid var(--rule);padding:10px;vertical-align:top}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.k{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--car);color:#fff;font:600 13px/1 Literata,serif;flex:none}
+.tag{white-space:nowrap;font-size:14px}
+.hi{color:var(--car);font-weight:600}
+.ap{border-top:1px solid var(--rule);padding-top:26px;margin-top:30px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px 40px}
+.ap>header{grid-column:1/-1;display:flex;gap:12px;align-items:baseline}
+.ap>header h2{margin:0}
+dl{margin:0}dt{font-weight:600;margin-top:10px}dd{margin:0 0 4px;max-width:66ch}
+.code{position:relative;background:var(--pane);border:1px solid var(--rule);border-radius:6px}
+.code pre{margin:0;padding:14px 16px;font:13.5px/1.55 "JetBrains Mono",ui-monospace,monospace;overflow-x:auto}
+.code button{position:absolute;top:6px;right:6px;min-height:32px;padding:4px 12px;font:14px Literata,serif;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
+.code button:focus-visible,nav a:focus-visible{outline:2px solid var(--pru);outline-offset:2px}
+.metric{border-left:3px solid var(--pru);padding:2px 0 2px 12px;margin-top:14px;font-size:15.5px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px 40px}
+ol.plan{padding-left:1.3em;margin:0}ol.plan li{margin-bottom:10px;max-width:70ch}
+@media(max-width:820px){.ap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band" style="padding-bottom:20px">
+<div class="wrap">
+<h1>Enhancing the OrbitVLA looped action head</h1>
+<p class="lede">Yes, it can be meaningfully better. Four changes come first, and none needs new hardware: <span class="hi">fold the loops into the flow integrator</span>, <span class="hi">train with randomized depth and truncated backprop</span>, <span class="hi">cache the VLM keys and values once per chunk</span>, and <span class="hi">cache augmented views of each frame</span>. The first two fix flaws that would otherwise make the R0–R3 comparison uninterpretable (AUDIT A1, A3). The other two make each H100 hour go roughly several times further. Everything else is listed below, ranked.</p>
+<p class="mute">Status: proposals for review, none implemented yet. Expected effects are engineering estimates or reported findings from the cited work; nothing here has been measured on OrbitVLA beyond the smoke runs noted.</p>
+
+<figure class="plate" aria-labelledby="figcap">
+<div class="scroll">
+<svg viewBox="0 0 1160 430" role="img" aria-label="Diagram of the looped action head with numbered enhancement points">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--pru)"/></marker>
+<marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--car)"/></marker>
+</defs>
+<!-- loop region -->
+<rect x="330" y="70" width="560" height="230" rx="10" fill="var(--box)" stroke="var(--pru)" stroke-dasharray="5 5"/>
+<text x="346" y="94" style="font-weight:600;fill:var(--pru)">Recurrent loop, k = 1 … K (weights shared)</text>
+<!-- boxes -->
+<g fill="var(--bg)" stroke="var(--ink)" stroke-width="1.3">
+<rect x="20" y="40" width="170" height="70" rx="6"/>
+<rect x="20" y="250" width="170" height="70" rx="6"/>
+<rect x="215" y="150" width="95" height="70" rx="6"/>
+<rect x="350" y="150" width="130" height="70" rx="6"/>
+<rect x="510" y="140" width="150" height="90" rx="6"/>
+<rect x="690" y="150" width="90" height="70" rx="6"/>
+<rect x="805" y="150" width="70" height="70" rx="6"/>
+<rect x="940" y="150" width="200" height="70" rx="6"/>
+</g>
+<rect x="520" y="150" width="130" height="32" rx="4" fill="color-mix(in srgb,var(--pru) 14%,transparent)"/>
+<rect x="520" y="188" width="130" height="32" rx="4" fill="color-mix(in srgb,var(--pru) 14%,transparent)"/>
+<text x="105" y="70" text-anchor="middle" style="font-weight:600">Frozen VLM</text>
+<text x="105" y="92" text-anchor="middle">cached features</text>
+<text x="105" y="280" text-anchor="middle" style="font-weight:600">Noisy chunk x_t</text>
+<text x="105" y="302" text-anchor="middle">+ time t, proprio</text>
+<text x="262" y="190" text-anchor="middle" style="font-weight:600">Prelude</text>
+<text x="415" y="180" text-anchor="middle" style="font-weight:600">Inject</text>
+<text x="415" y="202" text-anchor="middle">[h ; e] + emb(k)</text>
+<text x="585" y="171" text-anchor="middle">Core layer 1</text>
+<text x="585" y="209" text-anchor="middle">Core layer 2</text>
+<text x="735" y="190" text-anchor="middle" style="font-weight:600">Coda</text>
+<text x="840" y="190" text-anchor="middle" style="font-weight:600">Gate</text>
+<text x="1040" y="180" text-anchor="middle" style="font-weight:600">Euler step</text>
+<text x="1040" y="202" text-anchor="middle">x ← x + Δt · v_k</text>
+<!-- flow arrows -->
+<g stroke="var(--pru)" stroke-width="1.6" fill="none">
+<path d="M190,285 C215,285 215,220 240,220" marker-end="url(#ar)"/>
+<path d="M310,185 L348,185" marker-end="url(#ar)"/>
+<path d="M480,185 L508,185" marker-end="url(#ar)"/>
+<path d="M660,185 L688,185" marker-end="url(#ar)"/>
+<path d="M780,185 L803,185" marker-end="url(#ar)"/>
+<path d="M875,185 L938,185" marker-end="url(#ar)"/>
+<path d="M585,232 C585,275 415,275 415,222" marker-end="url(#ar)"/>
+<path d="M190,75 L620,75 L620,138" stroke-dasharray="3 4" marker-end="url(#ar)"/>
+<path d="M1040,222 C1040,380 105,380 105,322" marker-end="url(#ar)"/>
+</g>
+<text x="500" y="268">next loop</text>
+<text x="420" y="398" style="fill:var(--mute)">repeat for each of the ODE steps (10 today)</text>
+<text x="350" y="62" style="fill:var(--mute)">cross-attention into features, every layer, every loop</text>
+<!-- markers -->
+<g id="mk"></g>
+</svg>
+</div>
+<figcaption id="figcap" class="cap">The looped head as built in <code>orbitvla/heads.py</code>. Red numbers mark where each enhancement attaches and match the table and sections below. With 10 Euler steps and K = 4, one chunk costs about 130 layer passes, and every one of them re-projects the same 256 VLM tokens. That repeated cost is what approaches 1 and 3 attack.</figcaption>
+</figure>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#rank">Ranking</a><a href="#a1">1 Loops as integrator</a><a href="#a2">2 Random depth</a><a href="#a3">3 KV cache</a><a href="#a4">4 Augmented cache</a><a href="#a5">5 Per-loop LoRA</a><a href="#a6">6 Stable recurrence</a><a href="#a7">7 Better gate</a><a href="#a8">8 Token depth</a><a href="#a9">9 MoE kernel</a><a href="#a10">10 Backbone layer</a><a href="#a11">11 Evaluation</a><a href="#a12">12 Deployment</a><a href="#order">Run order</a>
+</nav>
+
+<section class="band" id="rank">
+<div class="wrap">
+<h2>Ranked by value per unit of effort</h2>
+<p>Rank weighs two things: does it protect the validity of the experiment, and how much compute or accuracy does it buy. Effort is in engineer-days for one person who knows this codebase.</p>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>#</th><th>Change</th><th>Fixes</th><th>Effort</th><th>Expected effect</th></tr></thead>
+<tbody id="rk"></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap" id="aps"></div>
+</section>
+
+<section class="band" id="order" style="background:var(--pane)">
+<div class="wrap grid2">
+<div>
+<h2>Revised run order</h2>
+<ol class="plan">
+<li><b>Before any H100 time:</b> implement 3 (KV cache), 2 (randomized depth + truncated BPTT) and 4 (augmented cache). All three are infrastructure that every run shares, so they never confound the ablation.</li>
+<li><b>Small real-data pilot</b> on one LIBERO suite, one seed: R0 vs R1 vs R1b (approach 1). The first question is whether loops beat ODE steps at matched compute.</li>
+<li><b>Decide gate 2</b> using approach 5. Run R1 with per-loop LoRA so the parameter count can be dialled to exactly 60% of R0.</li>
+<li><b>Full matrix</b>, 3 seeds: R0, R1 or R1b (whichever won), R2, R3, plotted on the compute axis from approach 11.</li>
+<li><b>Then</b> 6, 7 and 8, only if the depth curve is flat or K = 8 degrades; 9 only if MoE survives step 4.</li>
+</ol>
+</div>
+<div>
+<h2>Revised matrix</h2>
+<div class="scroll">
+<table>
+<thead><tr><th>Run</th><th>Head</th><th class="n">ODE steps</th><th class="n">Loops</th></tr></thead>
+<tbody>
+<tr><td>R0</td><td>Untied 4-layer</td><td class="n">10</td><td class="n">—</td></tr>
+<tr><td>R1</td><td>Dense loop</td><td class="n">10</td><td class="n">4 (train 1–8)</td></tr>
+<tr><td class="hi">R1b</td><td>Loop = integrator</td><td class="n">1</td><td class="n">4–16</td></tr>
+<tr><td>R2</td><td>Looped MoE</td><td class="n">best of R1/R1b</td><td class="n">4</td></tr>
+<tr><td>R3</td><td>R2 + gate + teacher</td><td class="n">best of R1/R1b</td><td class="n">adaptive</td></tr>
+</tbody>
+</table>
+</div>
+<p class="mute" style="margin-top:12px">Every row reports success rate against layer passes per chunk and milliseconds per chunk, not just success rate.</p>
+</div>
+</div>
+</section>
+
+<footer class="band mute" style="padding-top:20px;font-size:14px">
+<div class="wrap">References are to published work I'm confident exists: Geiping et al. 2025 (recurrent-depth LM, randomized depth with truncated backprop); Bae et al. 2024 (Relaxed Recursive Transformers, per-loop LoRA); Bae et al. 2025 (Mixture-of-Recursions); Frans et al. 2024 (shortcut models); Graves 2016 (ACT) and Banino et al. 2021 (PonderNet); Physical Intelligence's knowledge insulation (π0.5 KI) and real-time chunking notes; Shukor et al. 2025 (SmolVLA, which uses features from a truncated VLM). The arXiv IDs in plan.md are not verified (AUDIT.md).</div>
+</footer>
+
+<script>
+{
+const marks=[[1,1040,140],[2,460,265],[3,300,62],[4,105,30],[5,585,128],[6,415,140],[7,840,140],[8,660,128],[9,670,240],[10,195,40],[12,1135,240]];
+document.getElementById('mk').innerHTML=marks.map(([n,x,y])=>`<g transform="translate(${x},${y})"><circle r="13" fill="var(--car)"/><text y="5" text-anchor="middle" style="fill:#fff;stroke:none;font-weight:600;font-size:13px">${n}</text></g>`).join('');
+
+const A=[
+{n:1,t:'Fold the loops into the flow integrator',fix:'A1 compute confound, latency',eff:'2–3 d',ex:'about 10× fewer layer passes per chunk if quality holds; makes R0 vs looped a fair fight',
+what:'Today every Euler step runs the whole loop: 10 steps × 4 loops. Instead, treat loop k as Euler step k. Each loop receives the current x and its own time t_k, predicts a velocity, updates x, and passes its hidden state on. One forward pass then produces the finished chunk. Add a variant, R1b, where the loop is the integrator.',
+why:'This is the clean version of the plan’s own thesis that more loops buy more refinement. It also removes the double-counted compute: the loops do the work the ODE steps did, and the hidden state carries information between steps that a plain ODE solver throws away. Shortcut models (Frans et al. 2024) show that a flow network conditioned on its step size can sample well in one to four steps. The same conditioning trick applies here, with the loop index standing in for the step.',
+risk:'Gradients must pass through the x updates, so BPTT cost grows with K. Combine with approach 2. If quality drops, train with mixed step sizes (shortcut-style self-consistency between one big step and two half steps).',
+measure:'Chunk MSE and LIBERO success at matched layer passes: R1b at K = 4, 8, 16 against R0 at 1, 2, 4, 10 ODE steps.',
+code:`# inside LoopedHead.sample_integrated
+x = noise; h = None
+for k in range(K):
+    t = torch.full((B,), k / K)
+    e = prelude(embed(x, t, proprio, ctx))
+    h = e if h is None else inject(cat(norm(h), e)) + loop_emb(k)
+    h = core(h, ctx)
+    v = coda(h)
+    x = x + (1 / K) * v          # loop k is Euler step k
+return x`},
+{n:2,t:'Randomized depth with truncated backprop',fix:'A3 extrapolation to K = 8, memory',eff:'1 d',ex:'K = 8 stops degrading; activation memory set by the backprop window, not by K',
+what:'Sample K per batch from a heavy-tailed distribution, for example 1 + Poisson(λ = 3) clipped to 16. Run the early loops under no_grad and backprop only through the last k_bp loops (for example 4). Deep supervision still applies to every loop inside the backprop window.',
+why:'The smoke runs already show K = 8 doing worse than K = 4 when training only ever saw K = 4. Geiping et al. (2025) trained a recurrent-depth language model exactly this way, with randomized iteration counts and truncated backprop, and it improved with more test-time iterations. Memory becomes independent of K, so training can cover K up to 16 on the same GPU.',
+risk:'With a short backprop window, the first loops get gradient only from deep supervision. Keep k_bp ≥ 2 and keep loop 1 inside the window sometimes, for example by also sampling small K.',
+measure:'The depth-sweep eval: chunk MSE should be non-increasing in K up to at least 8.',
+code:`K = 1 + min(np.random.poisson(3), 15)
+k_bp = min(K, 4)
+with torch.no_grad():
+    for k in range(K - k_bp):
+        h = step(h, e, k)
+h = h.detach()
+outs = []
+for k in range(K - k_bp, K):
+    h = step(h, e, k); outs.append(coda(h))`},
+{n:3,t:'Project the VLM keys and values once per chunk',fix:'Throughput, latency',eff:'1 d',ex:'removes a large share of cross-attention FLOPs; the exact speedup needs profiling',
+what:'The 256 context tokens never change during a chunk, yet every cross-attention layer re-projects them in every loop of every ODE step. Precompute each layer’s K and V once and reuse them. That needs a custom attention module built on F.scaled_dot_product_attention, because nn.MultiheadAttention cannot accept precomputed K and V.',
+why:'With 256 context tokens against 51 action tokens, the K/V projections are a large share of each layer’s cost, about 5× more tokens than the queries. A shared core is the best case, because its two layers’ K/V serve all K loops.',
+risk:'None for correctness, as it is an exact rewrite. Check numerical equivalence in a test.',
+measure:'Milliseconds per chunk at batch size 1 (deployment) and samples per second at batch size 64 (training), before and after.',
+code:`class XAttn(nn.Module):
+    def kv(self, ctx):                       # once per chunk
+        B, L, _ = ctx.shape
+        k, v = self.kv_proj(ctx).chunk(2, -1)
+        return (k.view(B, L, H, -1).transpose(1, 2),
+                v.view(B, L, H, -1).transpose(1, 2))
+    def forward(self, h, kv, mask):
+        q = self.q(h).view(B, T, H, -1).transpose(1, 2)
+        o = F.scaled_dot_product_attention(q, *kv, attn_mask=mask)
+        return self.o(o.transpose(1, 2).reshape(B, T, -1))`},
+{n:4,t:'Cache augmented views, not just one',fix:'Overfitting from frozen features',eff:'1 d',ex:'restores the regularization image augmentation normally provides; costs N× disk',
+what:'Caching freezes the image, so the random crops, colour jitter and small rotations that VLA training normally relies on disappear. Cache 2–4 augmented views per frame and sample one per epoch. Pool the vision tokens 2×2 before saving to pay for the extra disk.',
+why:'Action heads trained on a small, fixed set of features overfit quickly, and LIBERO-scale data is small. Augmentation is one of the standard levers in VLA training recipes, and caching silently removes it.',
+risk:'Disk: at 1 MiB per view, four views of 20k frames is 80 GiB. Token pooling cuts this by about 4×, but check that it does not hurt fine-grained grasps. Compare pooled and unpooled on the pilot.',
+measure:'The gap between training and validation loss, and LIBERO success, with 1 view versus 4 views.',
+code:`# cache_features.py
+for view in range(args.views):
+    imgs = [augment(im, seed=(idx, view)) for im in cams]
+    feats = encoder.encode(imgs, text)
+    feats = pool_vision_tokens(feats, 2)   # 2x2 avg, text untouched
+    writer.add(feats, view=view)`},
+{n:5,t:'Per-loop LoRA on the shared core (relaxed recursion)',fix:'A2 gate-2 parameter question',eff:'1–2 d',ex:'a continuous dial between fully tied and untied; lets R1 hit an exact parameter budget',
+what:'Keep the core weights shared, and give each loop its own rank-r LoRA delta on the attention and FFN projections. Rank 0 is today’s R1. A large rank approaches an untied stack.',
+why:'Gate 2 currently cannot pass, because R1 already has as many unique layers as R0. Relaxed Recursive Transformers (Bae et al. 2024) showed that per-loop LoRA recovers much of the quality lost to strict weight sharing for a small parameter cost. Here it turns a yes/no comparison into a curve: success rate against unique parameters.',
+risk:'Per-loop deltas cannot extrapolate past the trained K. Either share one delta for every loop beyond K_train, or compute the delta from the sinusoidal loop embedding (a hypernetwork) instead of storing a table.',
+measure:'Success rate against unique parameters, for rank 0, 4, 16 and 64.',
+code:`class LoopLoRALinear(nn.Module):
+    def __init__(self, base, n_loops, r):
+        self.base = base
+        self.A = nn.Parameter(torch.randn(n_loops, r, base.in_features) * .01)
+        self.B = nn.Parameter(torch.zeros(n_loops, base.out_features, r))
+    def forward(self, x, k):
+        k = min(k, self.A.shape[0] - 1)
+        return self.base(x) + (x @ self.A[k].T) @ self.B[k].T`},
+{n:6,t:'Make the recurrence contractive',fix:'Stability at large K',eff:'0.5 d',ex:'bounded state growth at K = 16; easier extrapolation',
+what:'Replace the hard state overwrite h = inject(...) with a gated residual, h ← h + α·(core(...) − h), where α is a learned scalar per channel initialised small. Optionally start h from small random noise instead of e, as the recurrent-depth LM does, so the model cannot memorise one fixed trajectory through the loops.',
+why:'An unconstrained recurrence can grow or oscillate when run past its training depth. That is one plausible cause of the K = 8 regression in the smoke runs, alongside the missing training depth (approach 2). A small α makes each loop a refinement step rather than a rewrite.',
+risk:'Too small an α means late loops change nothing, which is the flat-depth-curve failure mode 2 in plan.md. Log the per-loop update norm.',
+measure:'‖h_k − h_{k−1}‖ against k should shrink. Chunk MSE at K = 16 should not blow up.',
+code:`self.alpha = nn.Parameter(torch.full((d,), -2.0))   # sigmoid ≈ 0.12
+...
+u = core(inject(cat(norm(h), e)) + loop_emb(k), ctx)
+h = h + torch.sigmoid(self.alpha) * (u - h)`},
+{n:7,t:'A gate that is trained for the latency budget',fix:'A8 gate labels, gate 3',eff:'1–2 d',ex:'the stop rule is chosen to meet the Hz target, not set at an arbitrary 0.5',
+what:'Label sufficiency in action space, not velocity space: loop k is sufficient if the chunk it would produce is within ε of the final chunk on the dims that matter (position before gripper). Then pick the threshold on a held-out set to meet a mean-loop budget, for example the threshold that gives at most 3 loops on average with less than 1% added error. That is a calibration step, not a training step.',
+why:'Velocity differences early in the flow are naturally large and say little about the final action. The gate should also answer the deployment question directly: at 15–30 Hz on the target GPU, how many loops can you afford? Adaptive computation work (ACT, PonderNet) adds a compute cost to the objective. Calibrating after training is simpler and gives the same control.',
+risk:'Batched inference only saves compute once the whole batch has exited. Deployment is batch size 1, so the saving is real there, but don’t read the training-time numbers as latency.',
+measure:'Error against mean loops, traced out by sweeping the threshold. Pick the knee. Report latency at that point.',
+code:`# calibrate on held-out cached features
+for thr in np.linspace(0.3, 0.95, 14):
+    a, loops = head.sample(..., gate_threshold=thr)
+    rows.append((thr, loops.mean(), mse(a, gt)))
+thr = min(r for r in rows if r.loops <= budget, key=mse)`},
+{n:8,t:'Depth per token instead of per sample',fix:'Wasted compute on easy chunk steps',eff:'3–5 d',ex:'later actions in a chunk, which are usually smoother, use fewer loops',
+what:'Mixture-of-Recursions (Bae et al. 2025) routes each token to its own recursion depth. Here, the 50 action tokens of a chunk are not equally hard: the first few, near contact, need precision, and later ones mostly extrapolate. A per-token router decides which tokens continue through more loops; the rest are carried through unchanged.',
+why:'The gate in R3 stops the whole sample at once. Per-token depth is finer-grained and fits the chunk structure.',
+risk:'The compute saving needs gather/scatter kernels; masking alone saves nothing. Self-attention between tokens that have stopped and tokens still looping needs a defined rule (MoR reuses the stopped tokens’ cached KV). Do this only if the depth curve is promising.',
+measure:'Loops used per token position, and success rate at matched FLOPs against approach 7.',
+code:`keep = router(h).sigmoid().squeeze(-1) > 0.5      # (B, T)
+h_act = h[keep]                                    # gather
+h_act = core_tokens(h_act, ctx_kv)                 # only active tokens
+h = h.index_put((keep,), h_act)                    # scatter back`},
+{n:9,t:'A real MoE kernel, or fewer bigger experts',fix:'R2/R3 training speed',eff:'1–3 d',ex:'R2 trains as fast as R1 per active parameter',
+what:'The current MoE loops over experts in Python. In the smoke runs R2 took about 2× as long as R1 per step, and R3 about 6× as long as R0 (92 s against 16 s for 1,500 steps). Options: a grouped-GEMM kernel (MegaBlocks-style), expert-choice routing (fixed tokens per expert, so plain batched matmuls), or 4 experts top-1 instead of 8 top-2.',
+why:'A head of about 50M parameters processes only about 51 tokens per sample. At that size, kernel-launch overhead dominates, and the 8-expert design pays it 8 times per layer per loop.',
+risk:'Expert-choice routing leaks information across the batch at training time, which is fine for an action head trained offline. Changing the expert count changes the experiment, so decide it before the R2 runs, not after.',
+measure:'Steps per second against R1 at matched active parameters.',
+code:`# expert-choice: each expert takes its top-c tokens
+scores = router(x).softmax(-1)                 # (N, E)
+idx = scores.topk(c, dim=0).indices            # (c, E)
+xe = x[idx.T]                                  # (E, c, d) -> batched
+ye = torch.bmm(gelu(torch.bmm(xe, W1)), W2)     # one call for all experts`},
+{n:10,t:'Pick the backbone layer, then shrink the cache',fix:'Feature quality, disk',eff:'1 d',ex:'possibly better features at lower cost; cheap to test',
+what:'Cache 500 frames from several layers (for example 50%, 75% and 100% of depth), train R0 briefly on each and keep the best. SmolVLA takes its features from a truncated VLM rather than the final layer, and the final layer of a chat model is shaped for predicting the next text token, not for control.',
+why:'The cache is written once and reused by every run. A wrong layer choice taxes the whole ablation equally and silently. If a middle layer wins, the backbone forward pass also gets cheaper by skipping the upper layers.',
+risk:'Choose the layer with a run that is not part of the ablation, so the choice is not tuned on a test result.',
+measure:'Validation chunk MSE after 2k steps of R0, per layer.',
+code:`python -m orbitvla.cache_features --layer 14 --max-frames 500 --out cache/L14
+python -m orbitvla.cache_features --layer 21 --max-frames 500 --out cache/L21
+python -m orbitvla.cache_features --layer -1 --max-frames 500 --out cache/Llast
+for L in L14 L21 Llast; do python -m orbitvla.train --run R0 --data cache/$L --steps 2000; done`},
+{n:11,t:'Report results on the compute axis, with intervals',fix:'Gate 1 threshold, A1',eff:'1 d',ex:'conclusions survive review',
+what:'Plot success rate against layer passes per chunk, with one curve per run and one point per K. Use at least 3 seeds and 50 rollouts per task, with bootstrap confidence intervals. Fix gate 1 at a single number (for example +7 points, with a 95% interval excluding 0) before running.',
+why:'The question “does looping help” is really “is looping a better use of compute than layers or ODE steps.” Only a compute-axis plot answers it.',
+risk:'Rollout cost: 3 seeds × 5 runs × 4 depths × many tasks. Use the offline chunk-MSE depth sweep to drop dead configurations before spending rollouts.',
+measure:'The plot itself.',
+code:`def bootstrap_ci(succ, n=10_000):
+    s = np.random.choice(succ, (n, len(succ))).mean(1)
+    return np.percentile(s, [2.5, 97.5])`},
+{n:12,t:'Deployment: real-time chunking and compiled graphs',fix:'Gate 3 smoothness and latency',eff:'2–4 d',ex:'no stall or jerk at chunk boundaries',
+what:'Generate the next chunk while the current one executes, and condition it on the part of the current chunk still to be executed (inpainting the overlap), as in Physical Intelligence’s real-time chunking. Capture one CUDA graph per allowed K, since torch.compile otherwise recompiles whenever K changes.',
+why:'Gate 3 is about control rate, which depends on overlapping inference with execution as much as on raw latency. With an adaptive K, each distinct K value needs its own compiled graph.',
+risk:'Inpainting adds a guidance term at inference. Validate it in simulation before using it on hardware.',
+measure:'Control-rate jitter and joint-acceleration spikes at chunk boundaries.',
+code:`graphs = {}
+for K in (1, 2, 4, 8):
+    g = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(g):
+        static_out[K] = head(static_x, static_t, ctx, prop, loops=K)
+    graphs[K] = g`}
+];
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+document.getElementById('rk').innerHTML=A.map(a=>`<tr><td><a href="#a${a.n}" class="k" style="text-decoration:none">${a.n}</a></td><td><a href="#a${a.n}" style="color:inherit">${esc(a.t)}</a></td><td>${esc(a.fix)}</td><td class="n">${esc(a.eff)}</td><td>${esc(a.ex)}</td></tr>`).join('');
+document.getElementById('aps').innerHTML=A.map(a=>`<article class="ap" id="a${a.n}"><header><span class="k">${a.n}</span><h2>${esc(a.t)}</h2></header>
+<div><dl><dt>What</dt><dd>${esc(a.what)}</dd><dt>Why it helps</dt><dd>${esc(a.why)}</dd><dt>Risk</dt><dd>${esc(a.risk)}</dd></dl>
+<p class="metric"><b>How to measure.</b> ${esc(a.measure)}</p></div>
+<div><div class="code"><button type="button" data-c="${a.n}">Copy</button><pre><code>${esc(a.code)}</code></pre></div>
+<p class="mute" style="margin-top:8px">Sketch, not drop-in code. Effort ${esc(a.eff)}. Addresses: ${esc(a.fix)}.</p></div></article>`).join('');
+document.getElementById('aps').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;const a=A.find(x=>x.n==b.dataset.c);navigator.clipboard?.writeText(a.code).then(()=>{b.textContent='Copied';setTimeout(()=>b.textContent='Copy',1500)},()=>{b.textContent='Select text to copy'})});
+}
+</script>
+</body>
+</html>

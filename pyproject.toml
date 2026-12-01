@@ -1,0 +1,20 @@
+[project]
+name = "orbitvla"
+version = "0.0.1"
+description = "Looped (weight-tied) action heads for VLA models: R0-R3 ablation"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.3"]
+
+[project.optional-dependencies]
+dev = ["pytest", "numpy"]
+cache = ["transformers>=4.57", "lerobot", "pillow", "numpy"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["orbitvla*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
