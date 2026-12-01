@@ -44,6 +44,15 @@ scripts/exp1.sh summary
 | `runs/exp1/R1_kmax8_s0/` | partial R1: `log.jsonl` only (evals to 5k) |
 | `~/.cache/huggingface/lerobot/hub/` | the LIBERO dataset (33 GB) |
 
+All of these can be regenerated from the code:
+- **Cache:** `scripts/exp1.sh cache`, about 8 min plus downloads. The same 20k frames are picked every time; bf16 features may differ slightly by GPU or batch size, which is harmless.
+- **R0 checkpoint:** `RUNS=R0 scripts/exp1.sh train`, about 20 min.
+- **R1 run:** `RUNS=R1_kmax8 scripts/exp1.sh train`, about 35 min.
+
+Retrained results come out close but not bit-identical, because GPU training is nondeterministic.
+
+**Reproducibility gap:** the HF dataset and model revisions are **not pinned**, so a rebuild downloads whatever is latest. The ones used here are LIBERO snapshot `86958911c0f959db2bbbdb107eb3e17c5f9c798e` and Qwen3-VL-2B-Instruct snapshot `89644892e4d85e24eaac8bacfd4f463576704203`. Pin them (a `revision=` arg in `cache_features.py`) before relying on a rebuild.
+
 ## Gotchas learned the hard way
 
 - **ROS `PYTHONPATH`** breaks the venv and pytest. Use `env -u PYTHONPATH`; `exp1.sh` clears it itself.
