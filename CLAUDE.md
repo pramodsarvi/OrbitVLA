@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Read first
 
+**Resuming work? Start with `HANDOFF.md`:** current status, next steps, and environment gotchas.
+
 `plan.md` is the experiment spec. `AUDIT.md` records where the code departs from the plan and why; code comments cite its IDs (A1–A8). Where the two disagree, the code follows `AUDIT.md`. Read both before changing the design. The "Not built yet" list in `AUDIT.md` is out of date: `orbitvla/cache_features.py` now exists.
 
 ## Commands
