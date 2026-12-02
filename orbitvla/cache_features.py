@@ -76,13 +76,15 @@ class HFVLMEncoder:
     worth sweeping once (cheap: cache a few hundred samples per layer).
     """
 
-    def __init__(self, model_id: str, layer: int = -1, device: str = "cuda", image_size: int = 224):
+    def __init__(self, model_id: str, layer: int = -1, device: str = "cuda", image_size: int = 224,
+                 revision: str | None = None):
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
-        self.name, self.layer, self.device, self.image_size = model_id, layer, device, image_size
-        self.proc = AutoProcessor.from_pretrained(model_id)
+        self.name = f"{model_id}@{revision}" if revision else model_id
+        self.layer, self.device, self.image_size = layer, device, image_size
+        self.proc = AutoProcessor.from_pretrained(model_id, revision=revision)
         self.proc.tokenizer.padding_side = "right"
-        self.model = AutoModelForImageTextToText.from_pretrained(model_id, dtype=torch.bfloat16).to(device).eval()
+        self.model = AutoModelForImageTextToText.from_pretrained(model_id, revision=revision, dtype=torch.bfloat16).to(device).eval()
         cfg = self.model.config
         self.hidden_size = getattr(getattr(cfg, "text_config", cfg), "hidden_size")
 
@@ -113,7 +115,7 @@ def select_frames(n: int, frame_stride: int, max_frames: int | None) -> list[int
     return idx
 
 
-def resolve_root(repo_id: str, root: str | None) -> Path:
+def resolve_root(repo_id: str, root: str | None, revision: str | None = None) -> Path:
     """Local LeRobot v3 dataset dir. Downloads into lerobot's own hub cache, so a
     dataset LeRobotDataset already fetched is reused, not downloaded twice."""
     if root:
@@ -121,7 +123,7 @@ def resolve_root(repo_id: str, root: str | None) -> Path:
     from huggingface_hub import snapshot_download
 
     cache = Path.home() / ".cache" / "huggingface" / "lerobot" / "hub"
-    return Path(snapshot_download(repo_id, repo_type="dataset", cache_dir=cache))
+    return Path(snapshot_download(repo_id, repo_type="dataset", cache_dir=cache, revision=revision))
 
 
 def _decode_rows(job: tuple) -> list[list]:
@@ -344,6 +346,10 @@ def main(argv=None):
     ap.add_argument("--root", default=None, help="local LeRobot dataset root (skip hub download)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--model-id", default="Qwen/Qwen3-VL-2B-Instruct")
+    # Pinned to the snapshots experiment 1 was first cached from (HANDOFF.md); pass "main" for latest.
+    ap.add_argument("--revision", default="86958911c0f959db2bbbdb107eb3e17c5f9c798e",
+                    help="dataset revision (applies to --reader parquet)")
+    ap.add_argument("--model-revision", default="89644892e4d85e24eaac8bacfd4f463576704203")
     ap.add_argument("--layer", type=int, default=-1)
     ap.add_argument("--image-size", type=int, default=224)
     ap.add_argument("--chunk-len", type=int, default=50)
@@ -365,14 +371,15 @@ def main(argv=None):
     if (out / "manifest.json").exists():
         raise SystemExit(f"{out} already has a cache; pick a new --out")
     if args.reader == "parquet":
-        samples, stats, n = parquet_samples(resolve_root(args.repo_id, args.root), args.chunk_len,
+        samples, stats, n = parquet_samples(resolve_root(args.repo_id, args.root, args.revision), args.chunk_len,
                                             args.frame_stride, args.max_frames, args.num_workers, args.image_size)
     else:
         samples, stats, n = lerobot_samples(args.repo_id, args.chunk_len, args.frame_stride, args.max_frames,
                                             args.root, args.num_workers)
-    enc = HFVLMEncoder(args.model_id, args.layer, "cuda" if torch.cuda.is_available() else "cpu", args.image_size)
+    enc = HFVLMEncoder(args.model_id, args.layer, "cuda" if torch.cuda.is_available() else "cpu", args.image_size,
+                       args.model_revision)
     cache(prefetch(samples), n, stats, enc, out, chunk_len=args.chunk_len, ctx_len=args.ctx_len,
-          batch_size=args.batch_size, shard_size=args.shard_size, source=args.repo_id)
+          batch_size=args.batch_size, shard_size=args.shard_size, source=f"{args.repo_id}@{args.revision}" if args.revision else args.repo_id)
 
 
 if __name__ == "__main__":
