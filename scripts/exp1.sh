@@ -30,6 +30,7 @@ RUNS=${RUNS:-"R0 R1_kmax8"}               # first pass; follow-ups: R1_k4 R2_kma
 MAX_FRAMES=${MAX_FRAMES:-20000}
 CACHE_BATCH=${CACHE_BATCH:-64}
 EVAL=(--eval-every 1000 --eval-batches 8)
+PARALLEL_SEEDS=${PARALLEL_SEEDS:-0}      # 1: train all SEEDS at once too (needs a GPU to ourselves)
 
 case "${1:-}" in
   cache)
@@ -37,6 +38,7 @@ case "${1:-}" in
         --max-frames "$MAX_FRAMES" --ctx-len "${CTX_LEN:-168}" --batch-size "$CACHE_BATCH" ;;
   train)
     # All runs of a seed train concurrently on one GPU (heads are small); logs in $OUT/logs.
+    # PARALLEL_SEEDS=1 also runs the seeds concurrently.
     mkdir -p "$OUT/logs"
     common=(--data "$CACHE" --steps "$STEPS" --batch-size "$BATCH" --lr "$LR" --out "$OUT" --num-workers 4 "${EVAL[@]}")
     for s in $SEEDS; do
@@ -50,8 +52,9 @@ case "${1:-}" in
         esac
         $PY -m orbitvla.train "${args[@]}" --seed "$s" "${common[@]}" > "$OUT/logs/${r}_s$s.log" 2>&1 &
       done
-      wait
+      [ "$PARALLEL_SEEDS" = 1 ] || wait
     done
+    wait
     grep -H "peak GPU\|Error" "$OUT"/logs/*.log || true ;;
   summary)
     $PY scripts/summarize.py "$OUT" ;;
