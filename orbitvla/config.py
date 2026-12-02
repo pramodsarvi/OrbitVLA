@@ -70,6 +70,10 @@ class DataConfig:
     proprio_dim: int = 32
     ctx_dim: int = 2048  # VLM hidden size (Qwen3-VL-2B = 2048; PaliGemma2-3B = 2304)
     ctx_len: int = 256
+    # Train/eval on a subset of a cached dataset: task_index ranges, e.g. "20-29" (LIBERO-Object)
+    # or "0-9,30-39". Empty = all tasks. Stored in config.json so --eval-only rebuilds the same split.
+    tasks: str = ""
+    val_frac: float = 0.05
 
 
 @dataclass
@@ -100,3 +104,21 @@ def preset(name: str) -> RunConfig:
             loss=replace(base.loss, teacher_weight=1.0, self_distill_weight=0.5, gate_weight=0.1),
         )
     raise ValueError(f"unknown preset {name!r}; expected R0-R3")
+
+
+def parse_tasks(spec: str) -> set[int]:
+    """'0-9,30-39' -> {0..9, 30..39}; '' -> empty set (meaning all tasks)."""
+    out: set[int] = set()
+    for part in filter(None, (x.strip() for x in spec.split(","))):
+        lo, _, hi = part.partition("-")
+        out.update(range(int(lo), int(hi or lo) + 1))
+    return out
+
+
+def config_from_dict(d: dict) -> RunConfig:
+    """Inverse of dataclasses.asdict(RunConfig), e.g. for the config stored in head.pt."""
+    d = dict(d)
+    optim = dict(d.pop("optim"))
+    optim["betas"] = tuple(optim["betas"])
+    return RunConfig(head=HeadConfig(**d.pop("head")), loss=LossConfig(**d.pop("loss")),
+                     optim=OptimConfig(**optim), data=DataConfig(**d.pop("data")), **d)

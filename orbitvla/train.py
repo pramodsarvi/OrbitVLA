@@ -19,7 +19,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader, Subset, random_split
 
-from .config import RunConfig, preset
+from .config import RunConfig, config_from_dict, parse_tasks, preset
 from .data import CachedFeatureDataset, SyntheticDataset, episode_split, read_manifest
 from .heads import ActionHead, build_head, param_report
 from .losses import compute_loss, flow_targets
@@ -38,11 +38,35 @@ def to_device(batch, device):
     return {k: (v.float() if v.is_floating_point() else v).to(device, non_blocking=True) for k, v in batch.items()}
 
 
+def chunk_metrics(a: torch.Tensor, y: torch.Tensor, mask: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Per-input metrics for N sampled chunks a [B, N, T, D] vs ground truth y [B, T, D].
+
+    mask [B, D] selects real action dims. All metrics are per masked element (RMS-style), so
+    they are comparable across action dims and chunk lengths.
+      chunk_mse  MSE of the first sample (the original proxy; rewards collapsing to the mean)
+      mean_mse   MSE of the N-sample mean (accuracy of the conditional-mean estimate)
+      best_mse   min over the N samples (mode coverage; rewards diversity)
+      energy     energy score E|X-y| - 0.5 E|X-X'| on the RMS norm; strictly proper, so
+                 predicting the mean is *not* optimal and runs with different ODE steps are
+                 comparable. Lower is better.
+    """
+    m = mask[:, None, None, :].float()                                   # [B,1,1,D]
+    n_el = (m.expand(-1, 1, a.shape[2], -1)).sum((1, 2, 3))              # [B]
+    se = ((a - y[:, None]) ** 2 * m).sum((2, 3)) / n_el[:, None]         # [B,N]
+    mean_se = (((a.mean(1) - y) ** 2) * m[:, 0]).sum((1, 2)) / n_el
+    N = a.shape[1]
+    flat = (a * m).flatten(2)                                            # [B,N,T*D]
+    pair = torch.cdist(flat, flat) / n_el.sqrt()[:, None, None]          # [B,N,N] RMS distances
+    spread = pair.sum((1, 2)) / max(N * (N - 1), 1)
+    energy = se.sqrt().mean(1) - 0.5 * spread
+    return {"chunk_mse": se[:, 0], "mean_mse": mean_se, "best_mse": se.min(1).values, "energy": energy}
+
+
 @torch.no_grad()
 def eval_depth_sweep(head: ActionHead, loader, cfg: RunConfig, device, loops=(1, 2, 4, 8), max_batches=8,
-                     ode_steps: int | None = None, adaptive: bool = True):
-    """Offline proxy for go/no-go gate 1: sampled-chunk MSE vs. ground truth per K.
-    Not a substitute for sim rollouts (LIBERO / RoboTwin), but catches a flat depth curve early."""
+                     ode_steps: int | None = None, adaptive: bool = True, n_samples: int = 8):
+    """Offline proxy for go/no-go gate 1: sampled-chunk metrics vs. ground truth per K
+    (see chunk_metrics). Not a substitute for sim rollouts (LIBERO / RoboTwin)."""
     head.eval()
     ode_steps = ode_steps or cfg.ode_steps
     is_looped = cfg.head.kind == "looped"
@@ -51,40 +75,94 @@ def eval_depth_sweep(head: ActionHead, loader, cfg: RunConfig, device, loops=(1,
         sweep.append("adaptive")
     res = {}
     for K in sweep:
-        err, n, used = 0.0, 0, []
+        sums, n, used = {}, 0, []
         for i, b in enumerate(loader):
             if i >= max_batches:
                 break
             b = to_device(b, device)
+            B = b["actions"].shape[0]
+            rep = lambda x: x.repeat_interleave(n_samples, 0)  # noqa: E731
             kw = {"loops": max(loops) if K == "adaptive" else K,
                   "gate_threshold": 0.5 if K == "adaptive" else None}
-            torch.manual_seed(1234 + i)  # same noise across K
-            a, u = head.sample(b["ctx"], b["proprio"], cfg.data.chunk_len, cfg.data.action_dim,
-                               ode_steps, b["ctx_pad_mask"], **kw)
-            m = b["action_mask"][:, None, :].float()
-            err += (((a - b["actions"]) ** 2) * m).sum().item() / m.expand_as(a).sum().item() * a.shape[0]
-            n += a.shape[0]
+            torch.manual_seed(1234 + i)  # same noise across K and ODE steps
+            a, u = head.sample(rep(b["ctx"]), rep(b["proprio"]), cfg.data.chunk_len, cfg.data.action_dim,
+                               ode_steps, rep(b["ctx_pad_mask"]), **kw)
+            a = a.float().view(B, n_samples, *a.shape[1:])
+            for k, v in chunk_metrics(a, b["actions"], b["action_mask"]).items():
+                sums[k] = sums.get(k, 0.0) + v.sum().item()
+            n += B
             if u is not None:
                 used.append(u.mean().item())
         key = "R0" if K is None else f"K={K}"
-        res[key] = {"chunk_mse": err / max(n, 1)}
+        res[key] = {k: v / max(n, 1) for k, v in sums.items()}
         if K == "adaptive" and used:
             res[key]["mean_loops"] = sum(used) / len(used)
     head.train()
     return res
 
 
-def compute_grid(head: ActionHead, loader, cfg: RunConfig, device, ode_list, max_batches=8) -> list[dict]:
-    """Chunk MSE over (loop depth K) x (ODE steps). Flow sampling is itself iterative
+def compute_grid(head: ActionHead, loader, cfg: RunConfig, device, ode_list, max_batches=8,
+                 n_samples: int = 8) -> list[dict]:
+    """Metrics over (loop depth K) x (ODE steps). Flow sampling is itself iterative
     refinement, so the fair comparison with R0 is at equal layer evaluations per chunk
     (AUDIT.md A1), e.g. R1 with K=4 and 3 ODE steps vs. R0 with 10. ODE steps only
-    affect sampling, so one trained checkpoint covers the whole grid."""
+    affect sampling, so one trained checkpoint covers the whole grid. Compare across
+    ODE steps with `energy`, not `chunk_mse` (which favours 1-step mean prediction)."""
     rows = []
     for S in ode_list:
         for key, r in eval_depth_sweep(head, loader, cfg, device, max_batches=max_batches,
-                                       ode_steps=S, adaptive=False).items():
+                                       ode_steps=S, adaptive=False, n_samples=n_samples).items():
             rows.append({"K": None if key == "R0" else int(key.removeprefix("K=")), "ode_steps": S, **r})
     return rows
+
+
+def build_loaders(cfg: RunConfig, data: str, num_workers: int, amp: bool):
+    """Train / val loaders. The val split is part of the dataset, not the run: every run,
+    seed and eval-only pass sees the same held-out episodes in the same order."""
+    if data == "synthetic":
+        ds = SyntheticDataset(cfg.data, teacher=cfg.loss.teacher_weight > 0, valid_dims=cfg.data.action_dim - 4)
+    else:
+        ds = CachedFeatureDataset(data)
+    episodes = ds.column("episode_index") if isinstance(ds, CachedFeatureDataset) else None
+    if episodes is not None:
+        keep = None
+        if cfg.data.tasks:
+            wanted = torch.tensor(sorted(parse_tasks(cfg.data.tasks)))
+            keep = torch.isin(ds.column("task_index"), wanted).nonzero().squeeze(1)
+            if not len(keep):
+                raise SystemExit(f"no samples with task_index in {cfg.data.tasks!r}")
+            print(f"tasks {cfg.data.tasks}: {len(keep)} of {len(ds)} samples")
+        sub_eps = episodes if keep is None else episodes[keep]
+        tr_idx, va_idx = episode_split(sub_eps, val_frac=cfg.data.val_frac, seed=0)
+        if keep is not None:  # positions in the subset -> dataset indices
+            tr_idx, va_idx = [int(keep[i]) for i in tr_idx], [int(keep[i]) for i in va_idx]
+        # Fixed shuffle: eval reads only the first --eval-batches, which must span all val episodes.
+        va_idx = [va_idx[i] for i in torch.randperm(len(va_idx), generator=torch.Generator().manual_seed(0))]
+        train_ds, val_ds = Subset(ds, tr_idx), Subset(ds, va_idx)
+        print(f"episode split: {len(tr_idx)} train / {len(va_idx)} val samples")
+    else:
+        n_val = max(1, len(ds) // 20)
+        train_ds, val_ds = random_split(ds, [len(ds) - n_val, n_val], generator=torch.Generator().manual_seed(0))
+    train_dl = DataLoader(train_ds, cfg.optim.batch_size, shuffle=True, drop_last=True,
+                          num_workers=num_workers, pin_memory=amp, persistent_workers=num_workers > 0)
+    val_dl = DataLoader(val_ds, cfg.optim.batch_size, shuffle=False)
+    return train_dl, val_dl
+
+
+def final_eval(head, val_dl, cfg, device, params, out_dir: Path, eval_batches: int, ode_list, n_samples: int):
+    final = eval_depth_sweep(head, val_dl, cfg, device, max_batches=eval_batches, n_samples=n_samples)
+    print("final eval", json.dumps(final))
+    grid = compute_grid(head, val_dl, cfg, device, ode_list, max_batches=eval_batches,
+                        n_samples=n_samples) if ode_list else []
+    (out_dir / "eval.json").write_text(json.dumps({"params": params, "n_samples": n_samples,
+                                                   "depth_sweep": final, "compute_grid": grid}, indent=2))
+
+
+def save_ckpt(head, opt, cfg, step: int, path: Path):
+    tmp = path.with_suffix(".tmp")
+    torch.save({"head": head.state_dict(), "opt": opt.state_dict() if opt else None,
+                "config": asdict(cfg), "step": step}, tmp)
+    tmp.replace(path)
 
 
 def main(argv=None):
@@ -105,7 +183,19 @@ def main(argv=None):
     ap.add_argument("--tag", default="", help="suffix for the run directory, e.g. 'kmax8'")
     ap.add_argument("--out", default="runs")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--tasks", default="", help="task_index ranges to train/eval on, e.g. '20-29' (LIBERO-Object)")
+    ap.add_argument("--val-frac", type=float, default=None, help="held-out fraction of episodes (default 0.05)")
+    ap.add_argument("--eval-samples", type=int, default=2,
+                    help="samples per val input in the mid-training evals (>=2 for the energy score). "
+                         "Eval cost scales with it: 8 made each R1 eval ~13 min on a shared A100")
+    ap.add_argument("--final-eval-samples", type=int, default=8,
+                    help="samples per val input in the final depth sweep and compute grid (eval.json)")
+    ap.add_argument("--ckpt-every", type=int, default=1000, help="overwrite <run>/ckpt.pt every N steps (0: off)")
+    ap.add_argument("--eval-only", default=None, metavar="RUN_DIR",
+                    help="re-run the final eval of RUN_DIR/head.pt (or ckpt.pt) with the current metrics")
     args = ap.parse_args(argv)
+    if args.eval_only:
+        return eval_only(args)
     torch.set_num_threads(8)  # default (one per core) thrashes on a shared many-core host
 
     cfg = preset(args.run)
@@ -126,29 +216,17 @@ def main(argv=None):
     if args.lr:
         cfg = replace(cfg, optim=replace(cfg.optim, lr=args.lr))
     cfg = replace(cfg, seed=args.seed)
+    if args.tasks:
+        cfg = replace(cfg, data=replace(cfg.data, tasks=args.tasks))
+    if args.val_frac is not None:
+        cfg = replace(cfg, data=replace(cfg.data, val_frac=args.val_frac))
 
     torch.manual_seed(cfg.seed)
     random.seed(cfg.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     amp = device == "cuda"
 
-    if args.data == "synthetic":
-        ds = SyntheticDataset(cfg.data, teacher=cfg.loss.teacher_weight > 0, valid_dims=cfg.data.action_dim - 4)
-    else:
-        ds = CachedFeatureDataset(args.data)
-    episodes = ds.column("episode_index") if isinstance(ds, CachedFeatureDataset) else None
-    if episodes is not None:  # same split for every run and seed: it's part of the dataset, not the run
-        tr_idx, va_idx = episode_split(episodes, val_frac=0.05, seed=0)
-        # Fixed shuffle: eval reads only the first --eval-batches, which must span all val episodes.
-        va_idx = [va_idx[i] for i in torch.randperm(len(va_idx), generator=torch.Generator().manual_seed(0))]
-        train_ds, val_ds = Subset(ds, tr_idx), Subset(ds, va_idx)
-        print(f"episode split: {len(tr_idx)} train / {len(va_idx)} val samples")
-    else:
-        n_val = max(1, len(ds) // 20)
-        train_ds, val_ds = random_split(ds, [len(ds) - n_val, n_val], generator=torch.Generator().manual_seed(0))
-    train_dl = DataLoader(train_ds, cfg.optim.batch_size, shuffle=True, drop_last=True,
-                          num_workers=args.num_workers, pin_memory=amp, persistent_workers=args.num_workers > 0)
-    val_dl = DataLoader(val_ds, cfg.optim.batch_size, shuffle=False)
+    train_dl, val_dl = build_loaders(cfg, args.data, args.num_workers, amp)
 
     head = build_head(cfg.head, cfg.data).to(device)
     params = param_report(head, cfg.head)
@@ -184,23 +262,43 @@ def main(argv=None):
             logs.update(step=step, lr=opt.param_groups[0]["lr"], grad_norm=gn.item())
             log_f.write(json.dumps(logs) + "\n")
             if step % 50 == 0:
+                log_f.flush()  # keeps scripts/report.py's progress current
                 print(f"step {step:6d} loss {logs['loss/total']:.4f} gn {gn.item():.2f} ({time.time() - t0:.0f}s)")
             if args.eval_every and step and step % args.eval_every == 0:
-                ev = eval_depth_sweep(head, val_dl, cfg, device, max_batches=args.eval_batches)
+                ev = eval_depth_sweep(head, val_dl, cfg, device, max_batches=args.eval_batches,
+                                      n_samples=args.eval_samples)
                 print("eval", json.dumps(ev))
                 log_f.write(json.dumps({"step": step, "eval": ev}) + "\n")
                 log_f.flush()
             step += 1
+            if args.ckpt_every and step % args.ckpt_every == 0:
+                save_ckpt(head, opt, cfg, step, out_dir / "ckpt.pt")
 
     if device == "cuda":
         print(f"peak GPU memory {torch.cuda.max_memory_allocated() / 2**30:.2f} GiB")
-    final = eval_depth_sweep(head, val_dl, cfg, device, max_batches=args.eval_batches)
-    print("final eval", json.dumps(final))
-    ode_list = [int(x) for x in args.eval_ode_steps.split(",") if x]
-    grid = compute_grid(head, val_dl, cfg, device, ode_list, max_batches=args.eval_batches) if ode_list else []
-    (out_dir / "eval.json").write_text(json.dumps({"params": params, "depth_sweep": final, "compute_grid": grid}, indent=2))
     torch.save({"head": head.state_dict(), "config": asdict(cfg)}, out_dir / "head.pt")
+    (out_dir / "ckpt.pt").unlink(missing_ok=True)
+    ode_list = [int(x) for x in args.eval_ode_steps.split(",") if x]
+    final_eval(head, val_dl, cfg, device, params, out_dir, args.eval_batches, ode_list, args.final_eval_samples)
     log_f.close()
+
+
+def eval_only(args):
+    """Re-evaluate a finished (head.pt) or interrupted (ckpt.pt) run; rewrites its eval.json."""
+    run = Path(args.eval_only)
+    ck_path = run / "head.pt" if (run / "head.pt").exists() else run / "ckpt.pt"
+    ck = torch.load(ck_path, map_location="cpu", weights_only=False)
+    cfg = config_from_dict(ck["config"])
+    if args.batch_size:  # eval batch only; the val set and its order don't change
+        cfg = replace(cfg, optim=replace(cfg.optim, batch_size=args.batch_size))
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    _, val_dl = build_loaders(cfg, args.data, 0, device == "cuda")
+    head = build_head(cfg.head, cfg.data).to(device)
+    head.load_state_dict(ck["head"])
+    print(f"eval-only {ck_path} (step {ck.get('step', 'final')})")
+    ode_list = [int(x) for x in args.eval_ode_steps.split(",") if x]
+    final_eval(head, val_dl, cfg, device, param_report(head, cfg.head), run, args.eval_batches,
+               ode_list, args.final_eval_samples)
 
 
 if __name__ == "__main__":

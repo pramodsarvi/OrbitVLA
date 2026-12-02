@@ -72,3 +72,25 @@ def test_cache_stores_episode_ids(tmp_path):
     ds = CachedFeatureDataset(tmp_path)
     assert ds.column("episode_index").tolist() == [i // 3 for i in range(12)]
     assert ds[10]["task_index"].item() == 1
+
+
+def test_task_filter_keeps_only_requested_tasks(tmp_path):
+    from orbitvla.config import parse_tasks, preset
+    from orbitvla.train import build_loaders
+    from dataclasses import replace
+    assert parse_tasks("0-2,7") == {0, 1, 2, 7} and parse_tasks("") == set()
+    stats = {"action": quantile_stats(torch.randn(100, 7)), "state": quantile_stats(torch.randn(100, 8))}
+    # 60 samples, 20 episodes of 3 frames, 4 tasks of 5 episodes each
+    samples = [{**s, "episode_index": i // 3, "task_index": i // 15} for i, s in enumerate(fake_samples(60))]
+    cache(iter(samples), 60, stats, FakeEncoder(), tmp_path, chunk_len=50, ctx_len=16,
+          batch_size=8, shard_size=16, source="fake")
+    cfg = preset("R0")
+    cfg = replace(cfg, data=replace(cfg.data, tasks="1-2", val_frac=0.2), optim=replace(cfg.optim, batch_size=4))
+    tr, va = build_loaders(cfg, str(tmp_path), 0, False)
+    ds = CachedFeatureDataset(tmp_path)
+    tr_idx, va_idx = tr.dataset.indices, va.dataset.indices
+    assert len(tr_idx) + len(va_idx) == 30  # tasks 1 and 2 only
+    assert set(ds.column("task_index")[tr_idx + va_idx].tolist()) == {1, 2}
+    eps = ds.column("episode_index")
+    assert not set(eps[tr_idx].tolist()) & set(eps[va_idx].tolist())
+    assert len(set(eps[va_idx].tolist())) == 2  # 20% of 10 episodes
