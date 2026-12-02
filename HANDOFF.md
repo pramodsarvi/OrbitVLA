@@ -2,6 +2,8 @@
 
 Last updated 2026-12-01. Branch `exp1-libero-setup`, not yet merged into `main`.
 
+> **Update 2026-12-02:** the status and next steps below are from 12-01 and partly superseded. Since then: the eval metric was replaced (energy score), checkpoints and `--eval-only` were added, experiment 1 was rerun with 3 seeds without R2 (MoE dropped), and experiment 2 (simple vs complex suites) was added. See `HISTORY.md` for the current state and decisions.
+
 ## Status in one paragraph
 
 Experiment 1 (R0 control vs R1 looped head, LIBERO, frozen Qwen3-VL-2B features) has had a first pass on seed 0.
