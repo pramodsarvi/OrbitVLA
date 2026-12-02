@@ -37,6 +37,8 @@ Machine: a single A100 80 GB, shared with another user's jobs (Isaac sim, a VLM 
   - **Generalization plateau.** R0's training loss keeps falling (0.178 → 0.137 from step 3k to 10k), but held-out energy has been flat at ≈0.182 since ~7k. Capacity is not the bottleneck; data coverage (~7% of LIBERO's frames) and the frozen backbone are the likely limits.
 - **14:15 Experiment 2 set up** (user request: a simple vs a complex task; D10). Added `--tasks` / `--val-frac` (stored in config), `scripts/exp2.sh` (MAX_PARALLEL queue) and a task-filter test (18 tests). Queued to start when experiment 1's seeds 0–1 finish.
 - **14:30 Recorded in git** (D12). Added this file, and `logs/` to `.gitignore`.
+- **14:40 Experiment 2 started early.** The other user's jobs had exited and our runs were at 37 GB (46%), below the ~60% target (D5). Instead of waiting for experiment 1, exp2 started with `MAX_PARALLEL=2`. A watcher raises the xargs parallelism with `SIGUSR1` (GNU xargs adds one slot per signal): to 4 when exp1 seeds 0–1 finish, and to 8 when seed 2 finishes.
+- **14:50 `HANDOFF.md` reproduce section rewritten** for a from-scratch rerun of today's setup: cache → exp1 (R0, R1 `k4`, R1 `kmax8` × 3 seeds) → exp2 → reports, with times, disk and VRAM needs.
 
 ---
 

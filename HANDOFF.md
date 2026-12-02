@@ -27,15 +27,35 @@ Full numbers are in `experiments/exp1.md`. `docs/primer.html` is a beginner expl
 4. **Only if depth shows an effect:** run seeds 1 and 2, then `R1_k4` and `R2_kmax8`.
 5. **Still-open decisions** from AUDIT.md: the gate-2 metric (A2), the self-distillation ramp (A7), the gate threshold (A8). Teacher caching for R3 is not built.
 
-## Resume from a fresh machine
+## Resume from a fresh machine (full training from scratch, as of 2026-12-02)
+
+Wall-clock times are for one A100 80 GB; disk needs ~70 GB (LIBERO 33 GB + model 4 GB + cache 13 GB + venv 6 GB + runs).
 
 ```bash
+git clone git@github.com:pramodsarvi/OrbitVLA.git && cd OrbitVLA && git checkout exp1-libero-setup
+pip install uv                                                   # if uv is missing
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e '.[dev,cache]'
-env -u PYTHONPATH .venv/bin/python -m pytest -q          # 13 tests, CPU
-scripts/exp1.sh cache     # ~8 min on one GPU: downloads LIBERO (33 GB) + Qwen3-VL-2B (4 GB), writes 13 GB
-scripts/exp1.sh train     # RUNS, SEEDS, STEPS, BATCH, LR overridable by env; defaults R0 + R1_kmax8, bs128, 10k steps
-scripts/exp1.sh summary
+env -u PYTHONPATH .venv/bin/python -m pytest -q                  # 18 tests, CPU, ~30 s
+
+# 1. Feature cache: ~10 min encoding + downloads; pinned dataset/model revisions (D1)
+scripts/exp1.sh cache                                            # -> cache/libero_qwen3vl2b (13 GB)
+
+# 2. Experiment 1: all of LIBERO, 3 heads x 3 seeds in parallel (~37-48 GB VRAM, ~3.5 h)
+RUNS="R0 R1_k4 R1_kmax8" SEEDS="0 1 2" PARALLEL_SEEDS=1 scripts/exp1.sh train
+#    add R2_kmax8 to RUNS to include MoE: ~5x slower per step, ~+18 GB for 3 seeds (dropped on 12-02, D9)
+
+# 3. Experiment 2: simple (LIBERO-Object) vs complex (LIBERO-Long), R0 vs R1 kmax8, 3 seeds (~2.5 h)
+MAX_PARALLEL=8 scripts/exp2.sh train                             # lower MAX_PARALLEL if the GPU is shared
+
+# 4. Results
+scripts/exp1.sh summary && .venv/bin/python scripts/report.py runs/exp1   # -> runs/exp1/report.html
+scripts/exp2.sh summary                                                     # -> runs/exp2/report.html
 ```
+
+- **Running 2 and 3 at once:** it fits in 80 GB if nothing else is on the GPU (`MAX_PARALLEL=4` for exp2). Check `nvidia-smi` first; the target is ~60% VRAM (see the `HISTORY.md` decisions D5 and D7).
+- **Single test / partial run:** any one run is just `python -m orbitvla.train --run R1 --tag kmax8 --train-loops-max 8 --seed 0 --data cache/libero_qwen3vl2b --steps 10000 --batch-size 128 --lr 1e-4 --out runs/exp1 --eval-every 1000`.
+- **Re-score a finished or killed run** with the current metrics: `python -m orbitvla.train --eval-only runs/exp1/<run> --data cache/libero_qwen3vl2b`. Training can't be resumed from `ckpt.pt` yet; rerun from scratch.
+- Results are **not in git** (`runs/` is ignored): copy the summary tables into `experiments/*.md` and the conclusions into `HISTORY.md`.
 
 ## What exists on the original machine (git-ignored, not pushed)
 
