@@ -25,7 +25,7 @@ STEPS=${STEPS:-3000}                     # ~5k samples/suite: ~70 epochs, about 
 BATCH=${BATCH:-128}
 LR=${LR:-1e-4}
 SEEDS=${SEEDS:-"0 1 2"}
-SUITES=${SUITES:-"object long"}
+SUITES=${SUITES:-"object spatial"}       # simple suites only (D13); add "long goal" for complex
 HEADS=${HEADS:-"R0 R1_kmax8"}
 MAX_PARALLEL=${MAX_PARALLEL:-6}          # ~2-7 GiB each; the GPU is shared
 

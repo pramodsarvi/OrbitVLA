@@ -62,9 +62,19 @@ def chunk_metrics(a: torch.Tensor, y: torch.Tensor, mask: torch.Tensor) -> dict[
     return {"chunk_mse": se[:, 0], "mean_mse": mean_se, "best_mse": se.min(1).values, "energy": energy}
 
 
+def eval_depth_sweep(*args, **kwargs):
+    """Runs _eval_depth_sweep without disturbing the training RNG: the eval seeds the global
+    torch RNG per batch (same noise across K), so without fork_rng every seed would share
+    the same training noise, t and shuffle order after the first mid-training eval."""
+    device = kwargs.get("device", args[3] if len(args) > 3 else None)
+    cuda = [torch.device(device)] if device is not None and torch.device(device).type == "cuda" else []
+    with torch.random.fork_rng(devices=cuda):
+        return _eval_depth_sweep(*args, **kwargs)
+
+
 @torch.no_grad()
-def eval_depth_sweep(head: ActionHead, loader, cfg: RunConfig, device, loops=(1, 2, 4, 8), max_batches=8,
-                     ode_steps: int | None = None, adaptive: bool = True, n_samples: int = 8):
+def _eval_depth_sweep(head: ActionHead, loader, cfg: RunConfig, device, loops=(1, 2, 4, 8), max_batches=8,
+                      ode_steps: int | None = None, adaptive: bool = True, n_samples: int = 8):
     """Offline proxy for go/no-go gate 1: sampled-chunk metrics vs. ground truth per K
     (see chunk_metrics). Not a substitute for sim rollouts (LIBERO / RoboTwin)."""
     head.eval()

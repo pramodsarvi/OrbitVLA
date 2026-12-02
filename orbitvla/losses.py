@@ -10,10 +10,11 @@ from .heads import HeadOutput
 
 
 def flow_targets(actions: torch.Tensor, t: torch.Tensor | None = None):
-    """Returns (x_t, t, v_target). t ~ Beta(1.5, 1) skewed toward noisy end (π0 recipe)."""
+    """Returns (x_t, t, v_target). Here t=0 is noise and t=1 is clean, so t = 1 - Beta(1.5, 1)
+    skews toward the noisy end (π0 recipe, which samples Beta on the flipped time)."""
     B = actions.shape[0]
     if t is None:
-        t = torch.distributions.Beta(1.5, 1.0).sample((B,)).to(actions.device) * 0.999
+        t = (1 - torch.distributions.Beta(1.5, 1.0).sample((B,)).to(actions.device)) * 0.999
     noise = torch.randn_like(actions)
     tt = t[:, None, None].to(actions.dtype)
     return (1 - tt) * noise + tt * actions, t, actions - noise
